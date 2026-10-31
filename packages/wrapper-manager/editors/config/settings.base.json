@@ -1,6 +1,10 @@
 {
-  "settingsSync.ignoredSettings": ["piAgent.command", "piAgent.commandArgs"],
+  "settingsSync.ignoredSettings": [
+    "piAgent.command",
+    "piAgent.commandArgs"
+  ],
   "workbench.sideBar.location": "left",
+  "workbench.colorTheme": "My Custom Theme",
   "breadcrumbs.enabled": true,
   "editor.quickSuggestions": {
     "other": true,
@@ -254,24 +258,24 @@
   ],
   "colorInfo.languages": [
     {
-      "selector": "css",
-      "colors": "css"
+      "colors": "css",
+      "selector": "css"
     },
     {
-      "selector": "sass",
-      "colors": "css"
+      "colors": "css",
+      "selector": "sass"
     },
     {
-      "selector": "scss",
-      "colors": "css"
+      "colors": "css",
+      "selector": "scss"
     },
     {
-      "selector": "less",
-      "colors": "css"
+      "colors": "css",
+      "selector": "less"
     },
     {
-      "selector": "ts",
-      "colors": "css"
+      "colors": "css",
+      "selector": "ts"
     }
   ],
   "javascript.updateImportsOnFileMove.enabled": "always",
@@ -310,6 +314,14 @@
   "C_Cpp.vcFormat.indent.braces": true,
   "C_Cpp.vcFormat.indent.accessSpecifiers": true,
   "C_Cpp.vcFormat.indent.caseLabels": true,
+  "mssql.connections": [
+    {
+      "server": "{{put-server-name-here}}",
+      "database": "{{put-database-name-here}}",
+      "user": "{{put-username-here}}",
+      "password": "{{put-password-here}}"
+    }
+  ],
   "python.linting.pylintUseMinimalCheckers": false,
   "C_Cpp.formatting": "vcFormat",
   "C_Cpp.intelliSenseUpdateDelay": 500,
@@ -334,6 +346,7 @@
     "**/.metals": true,
     "**/api-explorer/**": true
   },
+  "metals.javaHome": "/Users/jeffrey/.jabba/jdk/openjdk@1.17.0/Contents/Home",
   "[scala]": {
     "editor.defaultFormatter": "scalameta.metals"
   },
@@ -374,6 +387,16 @@
   "editor.guides.bracketPairs": true,
   "editor.guides.bracketPairsHorizontal": true,
   "editor.guides.highlightActiveBracketPair": true,
+  "json.schemas": [
+    {
+      "name": "vscode-expo-manifest",
+      "url": "file:///Users/jeffrey/Library/Application%20Support/Code/User/globalStorage/bycedric.vscode-expo/manifest-44.0.0.json",
+      "fileMatch": [
+        "app.json",
+        "app.config.json"
+      ]
+    }
+  ],
   "editor.inlineSuggest.enabled": true,
   "typescript.updateImportsOnFileMove.enabled": "always",
   "github.copilot.enable": {
@@ -401,8 +424,8 @@
     "cuda-cpp": false,
     "shellscript": true,
     "github-actions-workflow": true,
-    "nix": false,
-    "mojo": false
+    "mojo": false,
+    "nix": false
   },
   "gitlens.defaultDateLocale": null,
   "git.autofetch": true,
@@ -597,10 +620,20 @@
     }
   },
   "remote.SSH.showLoginTerminal": true,
-  "remote.SSH.enableAgentForwarding": true,
+  "remote.SSH.path": "/Users/jeffrey/bin/ssh-wrapper.sh",
+  "diffEditor.hideUnchangedRegions.enabled": true,
+  "lean4.envPathExtensions": [
+    "/run/current-system/sw/bin"
+  ],
+  "lean4.serverEnv": {
+    "LEAN_SERVER_MAX_HEARTBEATS": "400000"
+  },
   "r.rmarkdown.knit.command": "Sys.setenv(PATH=paste(Sys.getenv(\\\"PATH\\\"), sep=\\\":\\\")); rmarkdown::render",
-  "r.rmarkdown.knit.useBackgroiundProcess": false,
+  "r.rmarkdown.knit.useBackgroundProcess": false,
   "python.terminal.activateEnvironment": false,
+  "terminal.integrated.commandsToSkipShell": [
+    "workbench.action.toggleAuxiliaryBar"
+  ],
   "julia.symbolCacheDownload": true,
   "julia.enableTelemetry": false,
   "latex-workshop.formatting.latex": "latexindent",
@@ -611,6 +644,8 @@
     "coder-vscode.coder.internal.cohere.com--jeffrey-dot-li--jeffrey-li-test-gpu-base": "linux",
     "coder-vscode.coder.internal.cohere.com--jeffreyli--jeffrey-gpu": "linux",
     "coder-vscode.coder.internal.cohere.com--jeffreyli--jeffrey-dev-reasoning-q": "linux",
+    "appletun": "linux",
+    "appletun-local": "linux",
     "hyperbolic-uk": "linux",
     "jeffrey-cohere": "linux"
   },
@@ -629,55 +664,64 @@
   ],
   "vim.easymotion": true,
   "vim.enableNeovim": true,
-  "vim.neovimPath": "@NVIM_BIN@",
   "[cuda-cpp]": {
     "editor.wordBasedSuggestions": "off",
     "editor.semanticHighlighting.enabled": true,
     "editor.stickyScroll.defaultModel": "foldingProviderModel",
     "editor.suggest.insertMode": "replace"
   },
-  "window.zoomLevel": 0,
-  "redhat.telemetry.enabled": true,
-  "git.path": "@GIT_BIN@",
-  "magit.git-path": "",
-  "ruff.trace.server": "messages",
-  "ruff.logLevel": "warning",
-  "security.workspace.trust.untrustedFiles": "open",
-  "docker.extension.enableComposeLanguageServer": false,
-  "jupyter.askForKernelRestart": false,
-  "github.copilot.nextEditSuggestions.enabled": true,
-  "[yaml]": {
-    "editor.defaultFormatter": "redhat.vscode-yaml"
+  "vs-kubernetes": {
+    "vs-kubernetes.minikube-show-information-expiration": "2025-05-02T13:31:15.428Z"
   },
-  "update.mode": "manual",
-  "workbench.editor.splitInGroupLayout": "vertical",
-  "python.analysis.autoImportCompletions": true,
+  "redhat.telemetry.enabled": true,
+  "magit.git-path": "",
   "[dockercompose]": {
-    "editor.insertSpaces": true,
-    "editor.tabSize": 2,
     "editor.autoIndent": "advanced",
+    "editor.defaultFormatter": "redhat.vscode-yaml",
+    "editor.insertSpaces": true,
     "editor.quickSuggestions": {
-      "other": true,
       "comments": false,
+      "other": true,
       "strings": true
     },
-    "editor.defaultFormatter": "redhat.vscode-yaml"
+    "editor.tabSize": 2
   },
   "[github-actions-workflow]": {
     "editor.defaultFormatter": "redhat.vscode-yaml"
   },
-  "codeium.disableSupercomplete": true,
-  "lean4.alwaysAskBeforeInstallingLeanVersions": true,
+  "[toml]": {
+    "editor.formatOnSave": false
+  },
+  "[yaml]": {
+    "editor.defaultFormatter": "redhat.vscode-yaml"
+  },
   "alejandra.program": "@ALEJANDRA_BIN@",
+  "claudeCode.preferredLocation": "panel",
+  "codeium.disableSupercomplete": true,
+  "docker.extension.enableComposeLanguageServer": false,
+  "editor.minimap.enabled": false,
+  "git.blame.editorDecoration.enabled": false,
+  "git.path": "@GIT_BIN@",
+  "github.copilot.nextEditSuggestions.enabled": true,
+  "jupyter.askForKernelRestart": false,
+  "lean4.alwaysAskBeforeInstallingLeanVersions": true,
+  "nix.enableLanguageServer": true,
+  "nix.serverPath": "@NIL_BIN@",
+  "python.analysis.autoImportCompletions": true,
+  "python.experiments.enabled": false,
   "python.pyrefly.displayTypeErrors": "force-on",
-  "vscode-neovim.neovimExecutablePaths.darwin": "@NVIM_BIN@",
-  "vscode-neovim.neovimExecutablePaths.linux": "@NVIM_BIN@",
+  "r.rmarkdown.knit.useBackgroiundProcess": false,
+  "remote.SSH.enableAgentForwarding": true,
+  "remote.autoForwardPortsSource": "hybrid",
+  "ruff.logLevel": "warning",
+  "ruff.trace.server": "messages",
+  "security.workspace.trust.untrustedFiles": "open",
+  "update.mode": "manual",
+  "vim.neovimPath": "@NVIM_BIN@",
+  "vim.neovimUseConfigFile": true,
   "vscode-neovim.afterInitConfig": [
     "lua vim.g.clipboard = vim.g.vscode_clipboard"
   ],
-  "vim.neovimUseConfigFile": true,
-  "nix.enableLanguageServer": true,
-  "nix.serverPath": "@NIL_BIN@",
   "vscode-neovim.ctrlKeysForNormalMode": [
     "a",
     "b",
@@ -716,6 +760,8 @@
   "claudeCode.preferredLocation": "panel",
   "remote.autoForwardPortsSource": "hybrid",
   "piAgent.command": "@PI_VSCODE_LAUNCHER@",
+  "vscode-neovim.neovimExecutablePaths.darwin": "@NVIM_BIN@",
+  "vscode-neovim.neovimExecutablePaths.linux": "@NVIM_BIN@",
   "window.autoDetectColorScheme": false,
   "workbench.colorTheme": "My Custom Theme",
   "terminal.integrated.commandsToSkipShell": [
@@ -730,5 +776,7 @@
   ],
   "[toml]": {
     "editor.formatOnSave": false
-  }
+  },
+  "window.zoomLevel": 0,
+  "workbench.editor.splitInGroupLayout": "vertical"
 }

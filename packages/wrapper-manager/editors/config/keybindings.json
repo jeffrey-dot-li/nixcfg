@@ -69,6 +69,24 @@
     "when": "terminalFocus && terminalProcessSupported"
   },
   {
+    // Free cmd+k t from VS Code's default notebook cell-output bindings so the
+    // chord resolves to the terminal instead of the notebook actions.
+    "key": "cmd+k t",
+    "command": "-notebook.cell.collapseCellOutput",
+    "when": "notebookCellHasOutputs && notebookCellListFocused && !inputFocus && !notebookCellOutputIsCollapsed"
+  },
+  {
+    "key": "cmd+k t",
+    "command": "-notebook.cell.expandCellOutput",
+    "when": "notebookCellListFocused && notebookCellOutputIsCollapsed"
+  },
+  {
+    // Focus the terminal. Must stay below the two unbinds above, since later
+    // entries win and the chord has to be unambiguous.
+    "key": "cmd+k t",
+    "command": "workbench.action.terminal.focus"
+  },
+  {
     "key": "ctrl+k",
     "command": "-workbench.action.terminal.clear",
     "when": "terminalFocus && terminalProcessSupported"
