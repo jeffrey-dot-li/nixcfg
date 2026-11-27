@@ -1,4 +1,5 @@
 {
+  "settingsSync.ignoredSettings": ["piAgent.command", "piAgent.commandArgs"],
   "workbench.sideBar.location": "left",
   "breadcrumbs.enabled": true,
   "editor.quickSuggestions": {
