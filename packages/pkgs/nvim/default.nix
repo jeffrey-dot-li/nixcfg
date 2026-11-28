@@ -46,6 +46,20 @@
     rainbow-delimiters-nvim = {
       package = vip.rainbow-delimiters-nvim;
     };
+    # VS Code-style project search panel: matches grouped under each file,
+    # with optional find-and-replace. Uses ripgrep, so .gitignore applies.
+    grug-far-nvim = {
+      package = vip.grug-far-nvim;
+      setup = ''
+        local grug = require("grug-far")
+        grug.setup({})
+        vim.keymap.set("n", "<leader>fG", function() grug.open() end, { desc = "Search panel (grouped by file)" })
+        vim.keymap.set("n", "<leader>fW", function()
+          grug.open({ prefills = { search = vim.fn.expand("<cword>") } })
+        end, { desc = "Search panel for the word under the cursor" })
+        vim.keymap.set("x", "<leader>fW", function() grug.with_visual_selection() end, { desc = "Search panel for the selection" })
+      '';
+    };
     # Animated cursor: a short trail when the cursor jumps (works in any
     # terminal, including Rex and over SSH). :SmearCursorToggle turns it off,
     # e.g. on a laggy connection.

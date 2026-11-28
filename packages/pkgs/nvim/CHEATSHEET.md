@@ -10,6 +10,8 @@ keymaps` searches every binding by name.
 |---|---|
 | `Space f f` | Find file by name (⌘P) |
 | `Space f g` | Search text in the project (⌘⇧F). Skips `.gitignore`d files |
+| `Space f G` | Search panel like VS Code's sidebar: matches grouped under each file, with replace |
+| `Space f W` | Search panel for the word under the cursor (or the selection in visual mode) |
 | `Space f o` | Search in the current file |
 | `Space f b` / `Space f p` | Switch between open files |
 | `Space f r` | Reopen the last search |
@@ -25,11 +27,20 @@ Inside a picker: type to filter, `Ctrl-n`/`Ctrl-p` move, `Enter` open,
 close. Search ignored files once with `:Telescope live_grep
 additional_args={"--no-ignore"}`.
 
+In the search panel (grug-far): type in Search (and optionally Replace,
+Files Filter such as `*.py`, Paths); results update as you type. `Enter` on a
+result opens it, `,r` replaces all, `,s` syncs edits made in the result lines
+back to the files, `g?` lists the panel's keys, `,c` closes it.
+
 ## File tree (Neo-tree)
 
 | Keys | Does |
 |---|---|
 | `Space v` | Toggle the sidebar |
+| `Enter` | Open the file |
+| `P` | Preview mode: the file under the cursor shows in a float as you move; `P` or `Esc` closes it |
+| `l` | Focus the preview to scroll it |
+| `s` / `S` / `t` | Open in a vertical split / horizontal split / new tab |
 | `a` / `d` / `r` | Add (end with `/` for a folder) / delete / rename |
 | `c` / `m` | Copy / move |
 | `H` | Show hidden files |
