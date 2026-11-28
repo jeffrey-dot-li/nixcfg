@@ -715,6 +715,7 @@
   "python.experiments.enabled": false,
   "claudeCode.preferredLocation": "panel",
   "remote.autoForwardPortsSource": "hybrid",
+  "piAgent.command": "@PI_VSCODE_LAUNCHER@",
   "window.autoDetectColorScheme": false,
   "workbench.colorTheme": "My Custom Theme",
   "terminal.integrated.commandsToSkipShell": [

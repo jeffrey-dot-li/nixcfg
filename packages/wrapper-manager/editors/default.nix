@@ -38,6 +38,21 @@
 
   extensions = curatedExtensions ++ [customTheme pkgs.pi-vscode];
 
+  # `piAgent.command` for the *local* editors. The extension host inherits the
+  # GUI environment (macOS: launchd), so a pi spawned from it has no
+  # login-shell PATH, no fish config and no direnv - which also means provider
+  # keys exported from a fish `conf.d` file are missing, and every provider
+  # relying on one silently disappears from /model and /scoped-models. The
+  # packaged launcher (pi-vscode-pi) runs pi through a login fish with direnv,
+  # but it looks for fish in ~/.nix-profile, which on a nix-darwin host is an
+  # empty user profile, so it would fall back to plain bash. Pin the fish and
+  # the launcher to this closure instead of guessing from the environment.
+  piLauncher = pkgs.writeShellScript "pi-vscode-pi-launch" ''
+    PI_VSCODE_SHELL=${lib.getExe pkgs.fish}
+    export PI_VSCODE_SHELL
+    exec ${lib.getExe' pkgs.pi-vscode "pi-vscode-pi"} "$@"
+  '';
+
   # Manifest of the curated extensions. The launch script symlinks each one
   # into the editor's normal (writable) extensions dir and merges these
   # entries into the editor's own `extensions.json`, so extensions installed
@@ -62,8 +77,14 @@
 
   substituteToolPaths = text:
     builtins.replaceStrings
-    ["@NVIM_BIN@" "@NIL_BIN@" "@ALEJANDRA_BIN@" "@GIT_BIN@"]
-    [(lib.getExe pkgs.nvim-min) (lib.getExe pkgs.nil) (lib.getExe pkgs.alejandra) (lib.getExe pkgs.git)]
+    ["@NVIM_BIN@" "@NIL_BIN@" "@ALEJANDRA_BIN@" "@GIT_BIN@" "@PI_VSCODE_LAUNCHER@"]
+    [
+      (lib.getExe pkgs.nvim-min)
+      (lib.getExe pkgs.nil)
+      (lib.getExe pkgs.alejandra)
+      (lib.getExe pkgs.git)
+      (toString piLauncher)
+    ]
     text;
 
   # `builtins.toJSON` produces a single minified line. Pretty-print through
