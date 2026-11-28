@@ -1,0 +1,147 @@
+# Neovim cheatsheet
+
+Keys for the `nvim` package built here (`default.nix`). Leader is **Space**.
+Press Space and pause: which-key lists everything that follows. `:Telescope
+keymaps` searches every binding by name.
+
+## Files and search (VS Code ⌘P / ⌘⇧F)
+
+| Keys | Does |
+|---|---|
+| `Space f f` | Find file by name (⌘P) |
+| `Space f g` | Search text in the project (⌘⇧F). Skips `.gitignore`d files |
+| `Space f o` | Search in the current file |
+| `Space f b` / `Space f p` | Switch between open files |
+| `Space f r` | Reopen the last search |
+| `Space f h` | Search help |
+| `Space f s` | Symbols in this file (treesitter) |
+| `Space f v s` / `f v b` / `f v c w` | Git changed files / branches / commits |
+| `Space f l r` / `f l d` | LSP references / diagnostics |
+| `Space f l s b` / `f l s w` | Document / workspace symbols |
+| `Space t d s` | TODO comments |
+
+Inside a picker: type to filter, `Ctrl-n`/`Ctrl-p` move, `Enter` open,
+`Ctrl-v` vertical split, `Ctrl-x` horizontal split, `Ctrl-t` new tab, `Esc`
+close. Search ignored files once with `:Telescope live_grep
+additional_args={"--no-ignore"}`.
+
+## File tree (Neo-tree)
+
+| Keys | Does |
+|---|---|
+| `Space v` | Toggle the sidebar |
+| `a` / `d` / `r` | Add (end with `/` for a folder) / delete / rename |
+| `c` / `m` | Copy / move |
+| `H` | Show hidden files |
+| `/` | Filter |
+| `?` | All tree keys |
+
+`nvim .` opens the tree for the folder. The tree is never saved into a
+session, so after a restore reopen it with `Space v`.
+
+## Windows, files and terminals
+
+| Keys | Does |
+|---|---|
+| `Ctrl-w h/j/k/l` | Focus left / down / up / right (`Ctrl-w w` cycles) |
+| `Ctrl-w v` / `Ctrl-w s` | Split vertically / horizontally (`:vsp` / `:sp`) |
+| `Ctrl-w q` / `Ctrl-w o` | Close this split / keep only this one |
+| `Space b n` / `Space b p` | Next / previous open file (also `]b` / `[b`) |
+| `Space b c` | Pick a file from the tab bar |
+| `Ctrl-\` | Toggle the terminal at the bottom (VS Code ⌃\`) |
+| `Space t 1`…`t 4` | Numbered terminals |
+| `Ctrl-Esc` (or `Ctrl-\ Ctrl-n`) | Leave terminal typing mode, so `Ctrl-w` works |
+| `Space t t` | Toggle terminal (from terminal mode too) |
+
+## Code (LSP; Python uses basedpyright)
+
+| Keys | Does |
+|---|---|
+| `K` | Type and docs of the symbol under the cursor (on a folded line: peek the fold) |
+| `Ctrl-k` (insert) | Signature help while typing a call |
+| `gd` / `gD` | Go to definition / declaration |
+| `gr` / `gi` | References / implementations |
+| `Space l g t` | Go to the type's definition |
+| `Space r` | Rename |
+| `Space a` | Code action |
+| `Ctrl-f` | Format (files also format on save) |
+| `Space e` | Show the diagnostic under the cursor |
+| `Space j` / `Space k` | Next / previous diagnostic (also `]d` / `[d`) |
+
+Inline type hints: `:lua vim.lsp.inlay_hint.enable(true)` (`false` to hide).
+
+## Git
+
+| Keys | Does |
+|---|---|
+| `Space g g` | lazygit (stage, commit, push) |
+| `]c` / `[c` | Next / previous change in the file |
+| `Space h P` | Preview this change |
+| `Space h d` / `Space h D` | Diff this file / the project |
+| `Space h s` / `Space h r` | Stage / reset this hunk (`h S` / `h R`: whole file) |
+| `Space h u` | Undo staging a hunk |
+| `Space h b` / `Space t b` | Blame this line / toggle inline blame |
+| `Space t d` | Toggle showing deleted lines |
+| `:DiffviewOpen` | Side-by-side diff of all changes (`:DiffviewClose`) |
+| `:DiffviewFileHistory %` | This file's history |
+| `]x` / `[x` | Jump between merge conflicts |
+| `Space c o` / `c t` / `c b` / `c 0` | Take ours / theirs / both / none |
+
+## Moving and editing
+
+| Keys | Does |
+|---|---|
+| `s` | Flash: type the characters you see, then the label to jump there |
+| `S` | Flash treesitter: select a whole node (function, block, argument) |
+| `gz` + motion + char | Surround, e.g. `gziw"` puts quotes around a word |
+| `gzz` + char | Surround the line |
+| `gzd` + char / `gzr` + old + new | Delete / replace a surrounding pair |
+| `gcc` / `gc` + motion | Toggle comment on a line / over a motion (`gc` in visual) |
+| `zM` / `zR` / `za` | Fold to the top level / open all / toggle one |
+| `Ctrl-u` / `Ctrl-d` | Smooth scroll half a page |
+| `Ctrl-/` | Clear search highlighting |
+| `[ Space` / `] Space` | Add an empty line above / below |
+
+Precognition shows where `w`, `b`, `e` and friends would jump on the current
+line.
+
+## Clipboard and registers
+
+| Keys | Does |
+|---|---|
+| `"+y` / `"+p` | Copy to / paste from the system clipboard |
+| `Space y` | Swap the `"` and `+` registers |
+
+On the Mac this uses `pbcopy`/`pbpaste`. Over SSH, copying goes through the
+terminal (OSC 52) and reaches the Mac; in terminals that don't answer
+clipboard reads (Rex), `"+p` pastes what this Neovim last copied, so paste from
+the Mac with Cmd+V instead.
+
+## Sessions
+
+auto-session saves the open files per folder when you quit and restores them
+when you open that folder again (`nvim .`). Saved sessions live in
+`~/.local/share/nvf/sessions/`.
+
+| Command | Does |
+|---|---|
+| `:SessionSave` / `:SessionRestore` | Save / restore now |
+| `:SessionDelete` | Forget this folder's session |
+| `:SessionSearch` | Pick a saved session |
+
+## Debugging (DAP)
+
+| Keys | Does |
+|---|---|
+| `Space d b` | Toggle a breakpoint |
+| `Space d c` | Start / continue |
+| `Space d g j` / `d g i` / `d g o` | Step over / into / out |
+| `Space d g c` | Run to the cursor |
+| `Space d h` | Hover a value |
+| `Space d r` | Toggle the REPL |
+| `Space d q` / `Space d R` | Stop / restart |
+
+## Colours
+
+The theme matches VS Code's "My Custom Theme" (Solarized Light plus the custom
+function, variable and type colours); see `vscode_theme.lua`.

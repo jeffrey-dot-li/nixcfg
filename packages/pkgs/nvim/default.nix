@@ -46,6 +46,20 @@
     rainbow-delimiters-nvim = {
       package = vip.rainbow-delimiters-nvim;
     };
+    # Animated cursor: a short trail when the cursor jumps (works in any
+    # terminal, including Rex and over SSH). :SmearCursorToggle turns it off,
+    # e.g. on a laggy connection.
+    smear-cursor-nvim = {
+      package = vip.smear-cursor-nvim;
+      setup = ''
+        require("smear_cursor").setup({
+          cursor_color = "#657b83", -- the theme's cursor (vscode_theme.lua)
+          smear_between_buffers = true,
+          smear_between_neighbor_lines = true,
+          smear_insert_mode = true,
+        })
+      '';
+    };
     neoscroll-nvim = {
       package = vip.neoscroll-nvim;
       setup = ''
