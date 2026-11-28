@@ -122,7 +122,13 @@
     auto-session = {
       package = vip.auto-session;
       setup = ''
-        require("auto-session").setup({})
+        require("auto-session").setup({
+          -- Never save the Neo-tree sidebar into a session: restoring its
+          -- buffer clashes with Neo-tree opening its own on `nvim .`
+          -- ("E95: Buffer with this name already exists", neo-tree #1365,
+          -- open until Neo-tree v4). "checkhealth" is auto-session's default.
+          close_filetypes_on_save = { "checkhealth", "neo-tree" },
+        })
       '';
     };
     alpha-nvim = {
@@ -249,18 +255,39 @@
   nvfConfig = {
     config.vim = {
       luaConfigRC.custom = customRC;
+      # Clipboard: on a Mac outside SSH, leave vim.g.clipboard unset so Neovim
+      # uses pbcopy/pbpaste. Elsewhere copy with OSC 52. Reading the clipboard
+      # with OSC 52 makes Neovim wait for the terminal's reply, and terminals
+      # that never answer (Rex, and probably VS Code's) block Neovim for the full
+      # timeout, e.g. on <leader>y (SwapRegisters reads +). So query only
+      # terminals known to answer; otherwise paste returns what Neovim last copied.
       luaConfigRC.osc52 = ''
-        vim.g.clipboard = {
-          name = "OSC 52",
-          copy = {
-            ["+"] = require("vim.ui.clipboard.osc52").copy("+"),
-            ["*"] = require("vim.ui.clipboard.osc52").copy("*"),
-          },
-          paste = {
-            ["+"] = require("vim.ui.clipboard.osc52").paste("+"),
-            ["*"] = require("vim.ui.clipboard.osc52").paste("*"),
-          },
-        }
+        local local_mac = vim.fn.has("mac") == 1 and vim.env.SSH_TTY == nil and vim.env.SSH_CONNECTION == nil
+        if not local_mac then
+          local osc52 = require("vim.ui.clipboard.osc52")
+          local answers_reads = ({ ["xterm-kitty"] = true, ["xterm-ghostty"] = true, wezterm = true })[vim.env.TERM or ""]
+          local last = {}
+          local function copy(reg)
+            local send = osc52.copy(reg)
+            return function(lines, regtype)
+              last[reg] = { lines, regtype }
+              send(lines, regtype)
+            end
+          end
+          local function paste(reg)
+            if answers_reads then
+              return osc52.paste(reg)
+            end
+            return function()
+              return last[reg] or { {}, "v" }
+            end
+          end
+          vim.g.clipboard = {
+            name = answers_reads and "OSC 52" or "OSC 52 (copy only)",
+            copy = { ["+"] = copy("+"), ["*"] = copy("*") },
+            paste = { ["+"] = paste("+"), ["*"] = paste("*") },
+          }
+        end
       '';
       extraPlugins = plugins;
       # package = inputs.neovim-overlay.packages.${pkgs.system}.neovim;
@@ -465,6 +492,9 @@
 
       filetree.neo-tree = {
         enable = true;
+        # Clean up a Neo-tree buffer that a session restored anyway (sessions
+        # saved before close_filetypes_on_save, or with :mksession by hand).
+        setupOpts.auto_clean_after_session_restore = true;
       };
 
       statusline.lualine = {

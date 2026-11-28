@@ -1,6 +1,6 @@
 {pkgs, ...}: let
   inherit (pkgs) lib;
-  version = "1.5.0";
+  version = "1.7.0";
 
   mkPiPackage = {
     pname,
@@ -635,19 +635,19 @@
     {
       aarch64-darwin = {
         name = "pi-darwin-arm64.tar.gz";
-        hash = "sha256-qb8NgtWNKn0zf0rkFxtfyev/5CUJUnqDE2TEtlrfLN8=";
+        hash = "sha256-/5WprhYKVbsEF7NQMahsP6UrOSFpmfulQLU1aPLvxus=";
       };
       x86_64-darwin = {
         name = "pi-darwin-x64.tar.gz";
-        hash = "sha256-9BsmzZoXVKviWeBaQh+zOwCTZ3nLB4PIk6Y4nRvS7g0=";
+        hash = "sha256-Qn0D7SDRTd7dvmEPVsx6ST9YgPWADg7K4XQoSgqcRpE=";
       };
       aarch64-linux = {
         name = "pi-linux-arm64.tar.gz";
-        hash = "sha256-XVcRtIYAdWRzaC6GNgsCaxGr91keXREutBHU2iwQDZo=";
+        hash = "sha256-zSCc/JD7lPtLAMzXhajWSkoVT5JOUviP6+ts821cmiQ=";
       };
       x86_64-linux = {
         name = "pi-linux-x64.tar.gz";
-        hash = "sha256-34cLoONEy3szWNjY8ZOXuLjSJahml4RzataKXCFp1Ts=";
+        hash = "sha256-QvftZ+g/cn/lHdJ0bVDcRcfReEFZqVGClqKCQCrGj0o=";
       };
     }.${
       pkgs.stdenv.hostPlatform.system
