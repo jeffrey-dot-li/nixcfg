@@ -143,7 +143,28 @@ try {
     rmSync(dirname(input.output), { recursive: true, force: true });
   }
 
-  console.log("PASS: fast commands, hand-off at threshold with full output and exit status, explicit timeout kill, fallback kill, abort, exit during hand-off");
+  // 7. task_kill on an adopted command: the task runner records the result and
+  //    removes the hand-off directory, then the group is killed. Writing the exit
+  //    file afterwards must not throw (it is an uncaught exception that ends Pi).
+  {
+    const uncaught = [];
+    const onUncaught = (error) => uncaught.push(error);
+    process.on("uncaughtException", onUncaught);
+    try {
+      const { ops, state } = make();
+      await ops.exec("sleep 30", temp, { onData: () => {} });
+      const [input] = state.adopted;
+      rmSync(dirname(input.output), { recursive: true, force: true });
+      process.kill(-input.pid, "SIGKILL");
+      await until(() => !alive(input.pid), 2000, "killed adopted command");
+      await sleep(300);
+      assert.deepEqual(uncaught.map(String), [], "no uncaught exception after the directory is gone");
+    } finally {
+      process.off("uncaughtException", onUncaught);
+    }
+  }
+
+  console.log("PASS: fast commands, hand-off at threshold with full output and exit status, explicit timeout kill, fallback kill, abort, exit during hand-off, task_kill after the runner removed the hand-off directory");
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

@@ -77,6 +77,8 @@ export function createBackgroundingOperations(options: BackgroundingOptions) {
 			const outputPath = join(dir, "output");
 			const exitPath = join(dir, "exit.json");
 			const sink = createWriteStream(outputPath, { flags: "a", mode: 0o600 });
+			// An unhandled stream error would also end Pi; output is best effort.
+			sink.on("error", () => {});
 			const startedAt = new Date().toISOString();
 			const child = spawn(shell.shell, fromStdin ? shell.args : [...shell.args, command], {
 				cwd,
@@ -179,12 +181,21 @@ export function createBackgroundingOperations(options: BackgroundingOptions) {
 					sink.end(() => {
 						const exitCode = code ?? (signalName ? null : 1);
 						closedExitCode = code ?? (signalName ? 128 : 1);
-						if (promoted || adopting) {
-							const temp = `${exitPath}.tmp`;
-							writeFileSync(temp, JSON.stringify({ exitCode, signal: signalName ?? null }), { mode: 0o600 });
-							renameSync(temp, exitPath);
-						} else {
-							rmSync(dir, { recursive: true, force: true });
+						// This runs in a stream callback, where a throw is an uncaught
+						// exception that ends Pi. When task_kill stops an adopted command,
+						// the task's runner records the cancelled result and removes this
+						// directory before the command's stdio closes, so the exit file may
+						// have nowhere to go; the task is already finished then.
+						try {
+							if (promoted || adopting) {
+								const temp = `${exitPath}.tmp`;
+								writeFileSync(temp, JSON.stringify({ exitCode, signal: signalName ?? null }), { mode: 0o600 });
+								renameSync(temp, exitPath);
+							} else {
+								rmSync(dir, { recursive: true, force: true });
+							}
+						} catch {
+							// Directory already removed by the task runner.
 						}
 						if (!adopting || promoted) settle(() => resolve({ exitCode: closedExitCode! }));
 					});

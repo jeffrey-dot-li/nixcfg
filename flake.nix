@@ -102,6 +102,14 @@
       url = "github:hercules-ci/flake-parts";
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
+
+    # Rex terminal multiplexer, prebuilt (unfree; the flake allows only Rex).
+    # Snapshot channel: a build of every change. flake.lock pins the release the
+    # channel URL redirects to; `nix flake update rex` moves to the newest one.
+    rex = {
+      url = "https://pkgs.superlogical.com/rex/nix/snapshot.tar.gz";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 }
 # see also:

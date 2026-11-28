@@ -92,13 +92,17 @@ in
       # no direnv. Run pi through a login fish with direnv applied for the
       # session's folder, so agents get the same tools and environment as pi in
       # an integrated terminal. The extension's arguments arrive as $argv.
+      #
+      # pi is not exec'd so that an abnormal exit is recorded: the extension only
+      # flashes "Pi exited with code N" and restarts it. Each non-zero exit adds a
+      # line to $XDG_STATE_HOME/pi/vscode-exits.log (status 128+N is signal N).
       launchScript = writeShellScript "pi-vscode-pi" ''
         shell="''${PI_VSCODE_SHELL:-$HOME/.nix-profile/bin/fish}"
         if [ -x "$shell" ]; then
-          exec "$shell" -l -c 'command -q direnv; and direnv export fish 2>/dev/null | source; exec pi $argv' -- "$@"
+          exec "$shell" -l -c 'command -q direnv; and direnv export fish 2>/dev/null | source; pi $argv; set -l s $status; if test $s -ne 0; set -l d (set -q XDG_STATE_HOME; and echo $XDG_STATE_HOME; or echo ~/.local/state)/pi; mkdir -p $d; echo (date -u +%FT%TZ) status=$s cwd=$PWD args=(string join " " -- $argv) >>$d/vscode-exits.log; end; exit $s' -- "$@"
         fi
         # No fish: a bash login shell still puts the profile on PATH.
-        exec bash -lc 'command -v direnv >/dev/null && eval "$(direnv export bash 2>/dev/null)"; exec pi "$@"' pi "$@"
+        exec bash -lc 'command -v direnv >/dev/null && eval "$(direnv export bash 2>/dev/null)"; pi "$@"; s=$?; if [ $s -ne 0 ]; then d="''${XDG_STATE_HOME:-$HOME/.local/state}/pi"; mkdir -p "$d"; echo "$(date -u +%FT%TZ) status=$s cwd=$PWD args=$*" >>"$d/vscode-exits.log"; fi; exit $s' pi "$@"
       '';
       linkScript = writeShellScript "pi-vscode-link" ''
         exec ${lib.getExe python3} -I ${./link-remote.py} ${extensionId} "$@"

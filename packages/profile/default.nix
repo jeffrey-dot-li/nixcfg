@@ -92,6 +92,8 @@ symlinkJoin {
       # ])
       # So no longer complains about terminal xterm-kitty not installed
       pkgs.kitty.terminfo
+      # rex CLI plus its xterm-rex terminfo entry and ssh guard file
+      inputs'.rex.packages.rex
 
       # inputs'.nil.packages.default
       # inputs'.nh.packages.default
