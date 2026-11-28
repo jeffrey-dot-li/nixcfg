@@ -324,6 +324,21 @@
 
       telescope = {
         enable = true;
+        # nvf's default passes --no-ignore, so live grep searched files that
+        # .gitignore excludes (build outputs, venvs, data). Same arguments
+        # without it; --hidden keeps dotfiles such as .github/ searchable, and
+        # .git/ itself stays out. mkForce: a plain list would be appended.
+        setupOpts.defaults.vimgrep_arguments = lib.mkForce [
+          "${pkgs.ripgrep}/bin/rg"
+          "--color=never"
+          "--no-heading"
+          "--with-filename"
+          "--line-number"
+          "--column"
+          "--smart-case"
+          "--hidden"
+          "--glob=!**/.git/*"
+        ];
         setupOpts.defaults.file_ignore_patterns = [
           "node_modules"
           ".git/"
@@ -492,9 +507,10 @@
 
       filetree.neo-tree = {
         enable = true;
-        # Clean up a Neo-tree buffer that a session restored anyway (sessions
-        # saved before close_filetypes_on_save, or with :mksession by hand).
-        setupOpts.auto_clean_after_session_restore = true;
+        # Not auto_clean_after_session_restore: it closes a restored tree
+        # window, and when that is the session's only window the restore fails
+        # with "E444: Cannot close last window". auto-session's
+        # close_filetypes_on_save already keeps the tree out of saved sessions.
       };
 
       statusline.lualine = {
