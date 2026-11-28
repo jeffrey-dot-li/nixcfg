@@ -200,6 +200,7 @@
     (mkPiPackage {
       pname = "pi-subagents";
       version = "0.84.0";
+      patches = [./patches/pi-subagents-rex-session-from-block.patch];
       owner = "nicobailon";
       repo = "pi-subagents";
       rev = "0398b9e8d6f03dc6054dbf13dfe851c7a20bff3a";
