@@ -36,18 +36,15 @@
     # We don't like `with` statements it is confusing
   in {
     # https://github.com/NixOS/nixpkgs/blob/master/pkgs/applications/editors/vim/plugins/vim-plugin-names
-    everforest = {
-      # Alternatively set plugins using nvfetcher - these are equivilant if you are importing the package from nvfetcher.
-      # package = vip.everforest;
-      #
-      package = nvfetcher.everforest;
-      setup = ''
-        vim.opt.background = 'light'
-        vim.g.everforest_background = 'soft'
-        -- vim.g.everforest_better_performance = 1 Unfortunately this is broken because it tries to write to readonly plugin dir `/after/syntax/`.
-        -- https://github.com/sainnhe/everforest/blob/87b8554b2872ef69018d4b13d288756dd4e47c0f/doc/everforest.txt#L495
-        vim.cmd('colorscheme everforest')
-      '';
+    # Colours match the VS Code theme: Solarized Light base with the custom
+    # function/variable/type colours on top (see vscode_theme.lua).
+    nvim-solarized-lua = {
+      package = vip.nvim-solarized-lua;
+      setup = builtins.readFile ./vscode_theme.lua;
+    };
+    # Bracket pair colours, like VS Code's editorBracketHighlight.
+    rainbow-delimiters-nvim = {
+      package = vip.rainbow-delimiters-nvim;
     };
     neoscroll-nvim = {
       package = vip.neoscroll-nvim;
