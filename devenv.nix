@@ -5,7 +5,9 @@
   inputs,
   ...
 }: {
-  cachix.push = "jeffrey-dot-li";
+  # Pull only. With cachix.push set, every shell entry waited ~10 s for a
+  # Cachix push daemon socket that never appeared; CI pushes to this cache.
+  cachix.pull = ["jeffrey-dot-li"];
 
   packages = [];
 

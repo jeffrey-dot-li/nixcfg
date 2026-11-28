@@ -83,8 +83,9 @@ function previewCommand(command: string): string {
  * It also caps foreground Bash at 60 seconds: an explicit timeout kills at that
  * time, and a call without one moves to a background task (bash-background.ts).
  *
- * Subagents are exempt. Background subagent runners (PI_SUBAGENT_CHILD=1) load
- * this extension, but their tool allowlists exclude the task_* tools, so there
+ * Subagents are exempt. Background subagent runners (PI_SUBAGENT_CHILD=1) and
+ * children placed in Rex or Herdr panes (PI_SUBAGENTS_HERDR_BRIDGE=1) load this
+ * extension, but their tool allowlists exclude the task_* tools, so there
  * Bash runs like Pi's own: no cap, no hand-off, and an explicit timeout is
  * honored as given. (Foreground subagents never load ambient extensions and
  * already get Pi's plain Bash.)
@@ -92,7 +93,10 @@ function previewCommand(command: string): string {
 export default function expandBashCommand(pi: ExtensionAPI) {
 	const bash = createBashTool(process.cwd());
 
-	if (process.env.PI_SUBAGENT_CHILD === "1") {
+	// Background subagent runners set PI_SUBAGENT_CHILD; children pi-subagents places
+	// in a Rex or Herdr pane (machine: "local") are full Pi processes that get only
+	// its bridge variable.
+	if (process.env.PI_SUBAGENT_CHILD === "1" || process.env.PI_SUBAGENTS_HERDR_BRIDGE === "1") {
 		pi.registerTool({
 			...bash,
 			promptGuidelines: [

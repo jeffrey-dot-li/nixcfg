@@ -7,7 +7,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  * any cwd, including VMs and sessions using a different PI_CODING_AGENT_DIR.
  */
 /**
- * Background subagent runners (PI_SUBAGENT_CHILD=1) load these defaults too, but
+ * Background subagent runners (PI_SUBAGENT_CHILD=1) and children placed in Rex
+ * or Herdr panes (PI_SUBAGENTS_HERDR_BRIDGE=1) load these defaults too, but
  * their Bash is uncapped and they have no background-task tools (see
  * expand-bash-command.ts), so the shell and background-task rules are scoped.
  */
@@ -32,7 +33,7 @@ export default function loadUniversalAgents(pi: ExtensionAPI) {
 			systemPrompt: [
 				"Universal Pi defaults (Nix-managed). Machine-local and project instructions below may specialize or override these defaults:",
 				instructions,
-				...(process.env.PI_SUBAGENT_CHILD === "1" ? [SUBAGENT_NOTE] : []),
+				...(process.env.PI_SUBAGENT_CHILD === "1" || process.env.PI_SUBAGENTS_HERDR_BRIDGE === "1" ? [SUBAGENT_NOTE] : []),
 				event.systemPrompt,
 			].join("\n\n"),
 		};

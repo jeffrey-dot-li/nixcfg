@@ -130,6 +130,15 @@ try {
   );
   delete process.env.PI_BASH_BACKGROUND_AFTER_SECONDS;
 
+  // Pane-placed children (Rex/Herdr bridge) count as subagents too.
+  {
+    process.env.PI_SUBAGENTS_HERDR_BRIDGE = "1";
+    let paneChild;
+    register({ registerTool: definition => { paneChild = definition; } });
+    delete process.env.PI_SUBAGENTS_HERDR_BRIDGE;
+    assert.equal(paneChild.description, "Native Bash", "pane-placed child gets uncapped Bash");
+  }
+
   // Subagent runners (PI_SUBAGENT_CHILD=1): plain Bash, no cap, no hand-off.
   useRealExec(false);
   process.env.PI_SUBAGENT_CHILD = "1";

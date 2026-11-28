@@ -52,6 +52,10 @@ try {
   process.env.PI_SUBAGENT_CHILD = "1";
   const child = await events.get("before_agent_start")({ systemPrompt: existing });
   delete process.env.PI_SUBAGENT_CHILD;
+  process.env.PI_SUBAGENTS_HERDR_BRIDGE = "1";
+  const paneChild = await events.get("before_agent_start")({ systemPrompt: existing });
+  delete process.env.PI_SUBAGENTS_HERDR_BRIDGE;
+  assert.match(paneChild.systemPrompt, /Running as a subagent/, "pane-placed child gets the note");
   assert.ok(child.systemPrompt.includes("Use the new rules."));
   assert.match(child.systemPrompt, /Running as a subagent[\s\S]*Bash has no time limit/);
   assert.ok(child.systemPrompt.endsWith(existing), "note goes before the existing prompt");
