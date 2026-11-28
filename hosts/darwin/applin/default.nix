@@ -6,6 +6,7 @@
 }: let
   user = "jeffrey";
 in {
+  imports = [(import ../rex-config.nix user)];
   users.knownUsers = [user];
   nix.settings = {
     allowed-users = ["@wheel" user];

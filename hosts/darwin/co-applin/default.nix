@@ -6,6 +6,7 @@
 }: let
   user = "jeffreyli";
 in {
+  imports = [(import ../rex-config.nix user)];
   users.knownUsers = [user];
   networking.hostName = "co-applin";
   nix.settings = {

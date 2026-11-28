@@ -15,6 +15,7 @@ in {
     ./secrets.nix
     ./gpu.nix
     ./steam.nix
+    (import ../rex-config.nix user)
   ];
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
@@ -89,6 +90,10 @@ in {
   # User account:
   users.users."${user}" = {
     isNormalUser = true;
+    # Keep the user's systemd instance (and so the personal Rex server that
+    # `ssh://latte` autostarts) running after logout; otherwise logging out
+    # kills every Rex session.
+    linger = true;
     # See note about login shell being se to bash.
     # shell = self'.packages.fish;
     description = "Li";

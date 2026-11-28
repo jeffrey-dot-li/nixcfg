@@ -72,6 +72,8 @@
   pi,
   # VSIX + `pi-vscode-install` for installing Pi Coding on SSH remotes.
   pi-vscode,
+  # Shared Rex config (share/rex/init.lua) + `rex-config-link`.
+  rex-config,
   # tailscale,
   terraform,
   tflint,
