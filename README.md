@@ -12,6 +12,10 @@ nix profile remove
 
 # Get default shell working:
 
+## Key bindings
+
+Which layer (macOS, the VS Code/kitty/Rex UI, or pi/Neovim) owns which keys: [docs/keybindings.md](docs/keybindings.md).
+
 ## Mac OS
 
 ### Install Nix:

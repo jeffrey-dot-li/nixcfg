@@ -6,20 +6,22 @@
 -- connects to, go in ~/.config/rex/local.lua, which is not managed and is
 -- loaded at the end.
 
--- Bindings migrated from kitty.
--- kitty.conf:604  map ctrl+, set_tab_title
-rex.bind("ctrl+,", "client.tab.rename")
+-- Keys follow docs/keybindings.md: Rex, like every UI layer, binds only keys
+-- with cmd (plus that file's allowlist); keys without cmd belong to the
+-- programs in the terminal (pi, Neovim, the shell).
 
--- kitty.conf:1164-1168  change_font_size
-rex.bind("ctrl+=", "client.font.increase")
-rex.bind("ctrl+-", "client.font.decrease")
-rex.bind("ctrl+shift+=", "client.font.increase")
-rex.bind("ctrl+shift+-", "client.font.decrease")
-rex.bind("ctrl+0", "client.font.reset")
+-- Rex defaults on program keys. pi jumps between messages with
+-- ctrl+shift+up/down; move tabs with cmd keys instead.
+rex.unbind("ctrl+shift+up")
+rex.unbind("ctrl+shift+down")
+rex.bind("alt+shift+cmd+[", "client.tab.move", { direction = "backward" })
+rex.bind("alt+shift+cmd+]", "client.tab.move", { direction = "forward" })
 
--- kitty.conf:1301-1302  VS Code-style jump back / forward for Neovim
-rex.bind("cmd+[", "pane.send_key", { key = "ctrl+o" })
-rex.bind("cmd+]", "pane.send_key", { key = "ctrl+i" })
+-- Rename tab (kitty had ctrl+, ; ctrl keys belong to programs).
+rex.bind("shift+cmd+r", "client.tab.rename")
+
+-- Font size: Rex's defaults cmd+= / cmd+- / cmd+0. The ctrl variants migrated
+-- from kitty were dropped: ctrl+- is pi's undo.
 
 -- Resume pi sessions after Rex restarts (pi >= 1.7 reports `pi --session <id>`
 -- over OSC 7577). Rex's flag-matching rules don't work for pi yet, so each

@@ -9,6 +9,8 @@ const source = process.argv[2]
   ? resolve(process.argv[2])
   : dirname(dirname(fileURLToPath(import.meta.url)));
 const temp = mkdtempSync(join(tmpdir(), "pi-universal-agents-test-"));
+// The test itself may run inside Rex or a subagent; start from neither.
+for (const name of ["REX_BLOCK", "PI_SUBAGENT_CHILD", "PI_SUBAGENTS_HERDR_BRIDGE"]) delete process.env[name];
 const cwd = process.cwd();
 try {
   const extensionDir = join(temp, "package", "extensions");
@@ -56,6 +58,10 @@ try {
   const paneChild = await events.get("before_agent_start")({ systemPrompt: existing });
   delete process.env.PI_SUBAGENTS_HERDR_BRIDGE;
   assert.match(paneChild.systemPrompt, /Running as a subagent/, "pane-placed child gets the note");
+  process.env.REX_BLOCK = "block:test";
+  const inRex = await events.get("before_agent_start")({ systemPrompt: existing });
+  delete process.env.REX_BLOCK;
+  assert.equal(inRex.systemPrompt, refreshed.systemPrompt, "same prompt inside and outside Rex (prompt cache survives a terminal switch)");
   assert.ok(child.systemPrompt.includes("Use the new rules."));
   assert.match(child.systemPrompt, /Running as a subagent[\s\S]*Bash has no time limit/);
   assert.ok(child.systemPrompt.endsWith(existing), "note goes before the existing prompt");
