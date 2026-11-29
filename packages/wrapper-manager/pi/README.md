@@ -420,6 +420,27 @@ extension UI context does not have (the patch requests one through
 `ctx.ui.setStatus`). It also drops the separate `│ Ran 1 command, read 1 file`
 agent-summary line in compact mode, where the row already shows the counts.
 
+## Tool timing and Rex subagent tabs
+
+`extensions/tool-timing.ts` tells the model how long slow tool calls took. A
+call lasting 5 s or more ends its result with one line such as `[7.2s]`,
+`[2m14s]` or `[1h02m]`; faster calls are unchanged, so routine tool use costs
+no tokens. Timing starts after earlier `tool_call` handlers (a permission check)
+and ends at `tool_result`. Calls made by another tool are left alone, since
+their results go to that tool. The footer is stored with the result, so replays
+and the prompt cache are unaffected. Test: `node tests/tool-timing.mjs`.
+
+`extensions/rex-subagent-tabs.ts` makes a Pi running in a Rex pane open its
+subagents as visible Pi tabs in the same Rex session. pi-subagents does that
+only for launches with `machine: "local"`, which fails outside Rex, so the
+extension adds it to each `subagent` call when it runs instead of pinning it per
+agent or describing it in the system prompt. The prompt stays identical in Rex
+and VS Code, so moving a session between them neither breaks subagents nor
+invalidates the prompt cache. Calls that name a machine, management calls,
+scripted workflows, external CLI agents and subagents themselves are left
+alone; `PI_REX_SUBAGENT_TABS=0` turns it off. Test:
+`node tests/rex-subagent-tabs.mjs`.
+
 The managed `clipboard-tools.ts` extension copies source text rather than the
 rendered screen. Fullscreen mouse selection copies rendered rows, so wrapped
 paragraphs arrive with hard line breaks and indentation; Pi ships as a
