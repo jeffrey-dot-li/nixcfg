@@ -164,7 +164,36 @@
       substituteInPlace "$out/src/index.ts" --replace-fail "registerBashTimer(pi);" ""
     '';
 
-  managedResourcePackage = pkgs.runCommand "pi-managed-resources-1.0.14" {} ''
+  # Agent message board: presence, DMs and @all, file reservations and the
+  # /messenger chat overlay. Its repo has no lockfile and it has no runtime
+  # dependencies, so it is unpacked from the npm tarball. The patch keeps every
+  # message in an append-only archive and stops subagents and headless runs
+  # from auto-joining.
+  piMessenger =
+    pkgs.runCommand "pi-messenger-0.15.2" {
+      nativeBuildInputs = [pkgs.gnutar pkgs.gzip pkgs.patch];
+    } ''
+      mkdir -p "$out"
+      tar -xzf ${pkgs.fetchurl {
+        url = "https://registry.npmjs.org/pi-messenger/-/pi-messenger-0.15.2.tgz";
+        hash = "sha512-GcoI/FaI98dl+ZQq54W8VnCZ0kuR0VaJMu4myOh3awddOD6A/0hRU+ALzy//Jdixsol0ANQWpvyFphS4It9kiQ==";
+      }} -C "$out" --strip-components=1
+      chmod -R u+w "$out"
+      patch -d "$out" -p1 < ${./patches/pi-messenger-archive-and-autojoin.patch}
+    '';
+
+  messengerDefaults = builtins.toJSON {
+    # Every interactive top-level Pi joins the board; subagents and `pi -p` do not.
+    autoRegister = true;
+    # Crew planning would otherwise open its overlay over the session.
+    autoOverlay = false;
+    autoOverlayPlanning = false;
+    # Sends per session at the default "chatty" level (upstream 10, too few for a
+    # board). Still capped, so two agents cannot message each other forever.
+    crew.messageBudgets.chatty = 100;
+  };
+
+  managedResourcePackage = pkgs.runCommand "pi-managed-resources-1.0.15" {} ''
     mkdir -p "$out"
     cp -R ${./agents} "$out/agents"
     cp -R ${./extensions} "$out/extensions"
@@ -172,7 +201,7 @@
     cat > "$out/package.json" <<'JSON'
     {
       "name": "pi-managed-resources",
-      "version": "1.0.14",
+      "version": "1.0.15",
       "pi": {
         "extensions": [
           "./extensions/load-universal-agents.ts",
@@ -185,7 +214,8 @@
           "./extensions/undo-last-message.ts",
           "./extensions/clipboard-tools.ts",
           "./extensions/rex-subagent-tabs.ts",
-          "./extensions/tool-timing.ts"
+          "./extensions/tool-timing.ts",
+          "./extensions/subagent-labels.ts"
         ],
         "subagents": {
           "agents": ["./agents"]
@@ -199,15 +229,20 @@
     managedResourcePackage
     piBackgroundTask
     piAskPermission
+    piMessenger
     (mkPiPackage {
       pname = "pi-subagents";
-      version = "0.84.0";
-      patches = [./patches/pi-subagents-rex-session-from-block.patch];
+      version = "0.90.0";
+      patches = [
+        ./patches/pi-subagents-rex-session-from-block.patch
+        # A placed child's Rex tab shows its session name (its launch label).
+        ./patches/pi-subagents-rex-tab-title.patch
+      ];
       owner = "nicobailon";
       repo = "pi-subagents";
-      rev = "0398b9e8d6f03dc6054dbf13dfe851c7a20bff3a";
-      hash = "sha256-yJHclk8TqJX0OGDteZYAbcW9qGDY9a8BSVy0kxcRpEU=";
-      npmDepsHash = "sha256-PaqVPgvezGFlx6gjwN85W73/FJSjdntyCEHI6ztpTsQ=";
+      rev = "f8248a7d0851df3dec8313764bd0be89d261003d";
+      hash = "sha256-I8vK89gZ2o6nTL3N0vvE2/BHJVGJMS4m/VspBlsGYvE=";
+      npmDepsHash = "sha256-zQoj8ihfzkaOtknSnLpS5O7wyMpvNNwZV7TE4Ga8r+E=";
     })
     (mkPiPackage {
       pname = "pi-web-access";
@@ -444,9 +479,11 @@
           or ($source | startswith("npm:@juicesharp/rpiv-ask-user-question@"))
           or ($source == "npm:@juicesharp/rpiv-todo")
           or ($source | startswith("npm:@juicesharp/rpiv-todo@"))
+          or ($source == "npm:pi-messenger")
+          or ($source | startswith("npm:pi-messenger@"))
           or ($source == "npm:pi-ask-permission")
           or ($source | startswith("npm:pi-ask-permission@"))
-          or ($source | test("^/nix/store/[a-z0-9]+-(pi-(bg|background-task|footer|subagents|managed-(agents|resources)|web-access|mcp-adapter|cc-extensions|ask-permission)|rpiv-(ask-user-question|todo))-[0-9]"));
+          or ($source | test("^/nix/store/[a-z0-9]+-(pi-(bg|background-task|footer|subagents|managed-(agents|resources)|web-access|mcp-adapter|cc-extensions|ask-permission|messenger)|rpiv-(ask-user-question|todo))-[0-9]"));
 
       .packages = (
         ((.packages // [])
@@ -560,6 +597,14 @@
     if [ ! -e "$askperm" ]; then
       mkdir -p "$(dirname "$askperm")"
       printf '%s\n' '${askPermissionDefaults}' > "$askperm"
+    fi
+
+    # pi-messenger always reads ~/.pi/agent/pi-messenger.json (not the agent
+    # dir). Seeded only when missing; edit it freely afterwards.
+    messenger_config="''${HOME:-}/.pi/agent/pi-messenger.json"
+    if [ -n "''${HOME:-}" ] && [ ! -e "$messenger_config" ]; then
+      mkdir -p "$(dirname "$messenger_config")"
+      printf '%s\n' '${messengerDefaults}' > "$messenger_config"
     fi
 
     # Managed MCP servers live in pi-mcp-adapter's global file. Since Pi 0.99 the

@@ -1,0 +1,49 @@
+diff -ru a/index.ts b/index.ts
+--- a/index.ts	2026-11-29 14:10:31.099139000 -0500
++++ b/index.ts	2026-11-29 14:10:31.258415471 -0500
+@@ -849,8 +849,11 @@
+     state.isHuman = ctx.hasUI;
+     try { fs.rmSync(join(homedir(), ".pi/agent/messenger/feed.jsonl"), { force: true }); } catch {}
+ 
+-    const shouldAutoRegister = config.autoRegister || 
+-      matchesAutoRegisterPath(state.cwd, config.autoRegisterPaths);
++    // Subagent children and headless runs (`pi -p`) do not join on their own:
++    // they would crowd the roster with short-lived peers. They can still join.
++    const isSubagent = process.env.PI_SUBAGENT_CHILD === "1" || process.env.PI_SUBAGENTS_HERDR_BRIDGE === "1";
++    const shouldAutoRegister = ctx.hasUI && !isSubagent && (config.autoRegister ||
++      matchesAutoRegisterPath(state.cwd, config.autoRegisterPaths));
+ 
+     if (!shouldAutoRegister) {
+       maybeAutoOpenCrewOverlay(ctx);
+diff -ru a/store.ts b/store.ts
+--- a/store.ts	2026-11-29 14:10:31.100194000 -0500
++++ b/store.ts	2026-11-29 14:10:31.258103596 -0500
+@@ -1029,10 +1029,28 @@
+   const random = Math.random().toString(36).substring(2, 8);
+   const msgFile = join(targetInbox, `${Date.now()}-${random}.json`);
+   fs.writeFileSync(msgFile, JSON.stringify(msg, null, 2));
++  archiveMessage(dirs, msg, state.cwd);
+ 
+   return msg;
+ }
+ 
++/**
++ * Keep a durable copy of every message. Inbox files are deleted on delivery and
++ * the feed keeps only short previews of recent events, so this append-only log
++ * (one JSON line per delivered message, one file per month) is the record to
++ * search later: `jq 'select(.from == "SwiftRaven")' archive/*.jsonl`.
++ */
++function archiveMessage(dirs: Dirs, msg: AgentMailMessage, cwd: string): void {
++  try {
++    const dir = join(dirs.base, "archive");
++    ensureDirSync(dir);
++    const line = JSON.stringify({ id: msg.id, ts: msg.timestamp, from: msg.from, to: msg.to, cwd, replyTo: msg.replyTo, text: msg.text });
++    fs.appendFileSync(join(dir, `${msg.timestamp.slice(0, 7)}.jsonl`), line + "\n");
++  } catch {
++    // Archiving must never block delivery.
++  }
++}
++
+ // =============================================================================
+ // Watcher
+ // =============================================================================

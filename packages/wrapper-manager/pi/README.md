@@ -420,6 +420,40 @@ extension UI context does not have (the patch requests one through
 `ctx.ui.setStatus`). It also drops the separate `│ Ran 1 command, read 1 file`
 agent-summary line in compact mode, where the row already shows the counts.
 
+## Agent message board (pi-messenger)
+
+[pi-messenger](https://github.com/nicobailon/pi-messenger) puts the Pi sessions
+on a machine on one board: presence (who is online, in which project and
+branch, doing what), DMs and broadcasts, file reservations, an activity feed,
+and the `/messenger` chat overlay, where you take part too (`@Name msg`,
+`@all msg`). Agents use the `pi_messenger` tool. A message to an idle session
+starts a turn; a busy one gets it as a steer. Its context arrives as a message,
+not a system-prompt change, so the prompt cache is unaffected.
+
+The wrapper seeds `~/.pi/agent/pi-messenger.json` when it is missing (edit it
+freely afterwards): every interactive top-level Pi joins on start
+(`autoRegister`), Crew does not pop its overlay open, and the per-session
+send budget at the default level is 100 instead of 10.
+`patches/pi-messenger-archive-and-autojoin.patch` adds two things:
+
+- **A durable archive.** Inbox files are deleted on delivery and the project
+  feed keeps only 200-character previews of the last 50 events, so every
+  delivered message is also appended in full to
+  `~/.pi/agent/messenger/archive/<YYYY-MM>.jsonl` (`id`, `ts`, `from`, `to`,
+  `cwd`, `replyTo`, `text`). For example:
+
+  ```sh
+  jq -r 'select(.cwd | endswith("/ARRIS")) | "\(.ts) \(.from)→\(.to): \(.text)"' ~/.pi/agent/messenger/archive/*.jsonl
+  rg -i 'decision' ~/.pi/agent/messenger/archive/
+  ```
+
+- **No auto-join for subagents** (`PI_SUBAGENT_CHILD`, Rex-tab children) **or
+  headless runs** (`pi -p`), which would crowd the roster with short-lived
+  peers. They can still join with `pi_messenger({ action: "join" })`.
+
+Limits: one machine (the board is files under `~/.pi/agent/messenger`), and no
+mailbox for offline agents: a message to an agent that has left fails.
+
 ## Tool timing and Rex subagent tabs
 
 `extensions/tool-timing.ts` tells the model how long slow tool calls took. A
@@ -440,6 +474,22 @@ invalidates the prompt cache. Calls that name a machine, management calls,
 scripted workflows, external CLI agents and subagents themselves are left
 alone; `PI_REX_SUBAGENT_TABS=0` turns it off. Test:
 `node tests/rex-subagent-tabs.mjs`.
+
+Subagents must be named. pi-subagents (since 0.90) takes an optional `label`,
+2-4 words, on a single launch and on each `workflow: "parallel"` `args.tasks`
+item; it names the child's session, status and Fleet rows. Without one the
+child is named after a task excerpt. `extensions/subagent-labels.ts` refuses an
+unnamed single or parallel launch before anything starts, saying which items
+lack a label, so the model retries once with names. Management calls and
+workflow scripts are not checked: each script child already has a required
+`runs.run` key, and refusing one mid-script would fail the workflow.
+`patches/pi-subagents-rex-tab-title.patch` titles a Rex-placed child's tab with
+its session name and run-id suffix (`delegate: fix login retry · 89abcdef`)
+instead of `subagent-89abcdef`; the suffix keeps titles unique, which Rex
+cleanup after a failed `window new` relies on.
+`patches/pi-subagents-rex-session-from-block.patch` finds the Rex session from
+`REX_BLOCK`, since Rex sets `REX_BLOCK` but not `REX_SESSION`. Test:
+`node tests/subagent-labels.mjs`.
 
 The managed `clipboard-tools.ts` extension copies source text rather than the
 rendered screen. Fullscreen mouse selection copies rendered rows, so wrapped
