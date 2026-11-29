@@ -164,7 +164,7 @@
       substituteInPlace "$out/src/index.ts" --replace-fail "registerBashTimer(pi);" ""
     '';
 
-  managedResourcePackage = pkgs.runCommand "pi-managed-resources-1.0.13" {} ''
+  managedResourcePackage = pkgs.runCommand "pi-managed-resources-1.0.14" {} ''
     mkdir -p "$out"
     cp -R ${./agents} "$out/agents"
     cp -R ${./extensions} "$out/extensions"
@@ -172,7 +172,7 @@
     cat > "$out/package.json" <<'JSON'
     {
       "name": "pi-managed-resources",
-      "version": "1.0.13",
+      "version": "1.0.14",
       "pi": {
         "extensions": [
           "./extensions/load-universal-agents.ts",
@@ -184,7 +184,8 @@
           "./extensions/session-info-status.ts",
           "./extensions/undo-last-message.ts",
           "./extensions/clipboard-tools.ts",
-          "./extensions/rex-subagent-tabs.ts"
+          "./extensions/rex-subagent-tabs.ts",
+          "./extensions/tool-timing.ts"
         ],
         "subagents": {
           "agents": ["./agents"]
