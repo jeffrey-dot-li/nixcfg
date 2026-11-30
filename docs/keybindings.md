@@ -52,6 +52,14 @@ for. Keep these rare and list them here with their side effects.
 (Removed: ⌘[ / ⌘] → Ctrl-O / Ctrl-I for Neovim's jump list. In pi they toggled
 tool output and acted as Tab. Use Ctrl-O / Ctrl-I in Neovim directly.)
 
+## Custom UI keys
+
+| Key | Layer | Does |
+|---|---|---|
+| ⌥⇧⌘[ / ⌥⇧⌘] | Rex | Move tab backward / forward (replaces Rex's default ⌃⇧↑/↓) |
+| ⇧⌘R | Rex | Rename tab |
+| ⇧⌘V | Rex | Paste the clipboard image as a file path, uploading it to the pane's server first; pi attaches it ([rex-image-paste](https://github.com/pablasso/rex-image-paste)) |
+
 ## Where program keys live
 
 | Program | Notable keys | Reference |

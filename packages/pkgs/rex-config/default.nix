@@ -5,9 +5,20 @@
 # Machine-specific settings go in the unmanaged ~/.config/rex/local.lua.
 {
   lib,
+  fetchFromGitHub,
   runCommand,
   writeShellScript,
 }: let
+  # Cmd+Shift+V pastes a clipboard image as a file path, uploading it first when
+  # the pane is on another Rex server (pi then attaches the path). init.lua loads
+  # it from the store by absolute path, so nothing is linked beside init.lua.
+  imagePaste = fetchFromGitHub {
+    owner = "pablasso";
+    repo = "rex-image-paste";
+    rev = "1d883efb5d348477796733555306f2e445a3593e";
+    hash = "sha256-bbClHHHmhovu0A862BgwhhDDZuUNfICDOCPQyh+F6Oo=";
+  };
+
   # Best effort: ask an already-running Rex server to reload its config. The
   # system rebuilds call this after relinking; it never starts a server. On a Mac
   # the CLI inside Rex.app comes first, so it matches the app's own server.
@@ -53,7 +64,9 @@
   '';
 in
   runCommand "rex-config" {meta.description = "Shared Rex config, plus link and reload commands";} ''
-    install -Dm644 ${./init.lua} $out/share/rex/init.lua
+    mkdir -p $out/share/rex
+    substitute ${./init.lua} $out/share/rex/init.lua \
+      --replace-fail @imagePaste@ ${imagePaste}/init.lua
     install -Dm755 ${link} $out/bin/rex-config-link
     install -Dm755 ${reload} $out/bin/rex-config-reload
   ''
