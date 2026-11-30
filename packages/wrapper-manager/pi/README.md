@@ -475,6 +475,13 @@ scripted workflows, external CLI agents and subagents themselves are left
 alone; `PI_REX_SUBAGENT_TABS=0` turns it off. Test:
 `node tests/rex-subagent-tabs.mjs`.
 
+pi-subagents is pinned to an unreleased `main` commit (`0.90.0-unstable-2026-11-28`)
+for one change: background runs started from an interactive session no longer
+stop at a 30-minute default deadline; the parent gets a check-in every 30
+minutes instead. Foreground runs and runs from `pi -p` or a child session keep
+the 30-minute default, and an explicit `timeoutMs` is still a hard deadline.
+Move back to a release tag once one includes it.
+
 Subagents must be named. pi-subagents (since 0.90) takes an optional `label`,
 2-4 words, on a single launch and on each `workflow: "parallel"` `args.tasks`
 item; it names the child's session, status and Fleet rows. Without one the
@@ -590,6 +597,24 @@ system sandbox. The generic `bash` tool is retained so it can inspect tmux,
 processes, logs, health endpoints, resource state, and Git identity, but that
 tool is technically capable of mutation. Replace it with a narrow custom tool
 if capability-level read-only enforcement becomes necessary.
+
+The local `agents/pr-shepherd.md` drives exactly one pull request to merged:
+it diagnoses failed checks or merge-queue runs, makes minor fixes within the
+scope the parent's task sets, re-queues (at most twice for infra flakes), and
+waits with one blocking `gh pr checks --watch` or `gh run watch` per wait. It
+reports each phase with `contact_supervisor`, escalates out-of-scope fixes,
+product bugs, approvals, destructive steps and cluster access, and always ends
+with a final report. Its model (DeepSeek V4.1 Flash, `medium`) comes from its
+own frontmatter, not the overrides above. It runs asynchronously with no
+fixed deadline: pi-subagents (unreleased main, pinned for this) lets a
+background run from an interactive session keep going and gives the parent a
+check-in every 30 minutes, so the parent decides when to stop it. An explicit
+`timeoutMs` on the launch is still a hard deadline. Its HTTPS fallback
+runs `GIT_CONFIG_GLOBAL=/dev/null git -c 'credential.helper=!gh auth
+git-credential' push https://...`: the global gitconfig rewrites every
+`https://github.com/` URL to SSH, and no `-c` option undoes that, so skipping
+the global config for that one command is the only way to reach GitHub over
+HTTPS; pushing does not use the commit identity.
 
 After rebuilding and starting a new Pi process, inspect the effective mapping
 with:

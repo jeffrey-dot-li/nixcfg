@@ -1,5 +1,21 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+const LAUNCH_KEYS = ["action", "agent", "task", "workflow", "workflowScript", "tasks", "chain"];
+
+/**
+ * The subagent request a call carries. The tool declares only `args`, so models that drop
+ * undeclared fields send the whole call nested: `subagent({args:{agent, task, ...}})`. A call
+ * with no launch or action field of its own but such fields inside `args` is that shape; a
+ * top-level `{workflow:"parallel", args:{tasks}}` is not, since it has its own `workflow`.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: subagent tool input is pi-subagents' own schema.
+export function subagentRequest(input: any): any {
+	if (!input || typeof input !== "object") return input;
+	const own = LAUNCH_KEYS.some((key) => input[key] !== undefined);
+	const nested = input.args && typeof input.args === "object" && !Array.isArray(input.args) ? input.args : undefined;
+	return !own && nested && LAUNCH_KEYS.some((key) => nested[key] !== undefined) ? nested : input;
+}
+
 const hasLabel = (value: unknown) => typeof value === "string" && value.trim() !== "";
 
 /**
@@ -10,7 +26,8 @@ const hasLabel = (value: unknown) => typeof value === "string" && value.trim() !
  * fail the workflow halfway through.
  */
 // biome-ignore lint/suspicious/noExplicitAny: subagent tool input is pi-subagents' own schema.
-export function missingLabel(input: any): string | undefined {
+export function missingLabel(call: any): string | undefined {
+	const input = subagentRequest(call);
 	if (!input || typeof input !== "object" || input.action) return undefined;
 	if (input.workflow === "parallel") {
 		const tasks = Array.isArray(input.args?.tasks) ? input.args.tasks : [];
@@ -20,7 +37,7 @@ export function missingLabel(input: any): string | undefined {
 	}
 	if (input.workflow !== undefined) return undefined;
 	if (typeof input.agent === "string" && !hasLabel(input.label)) {
-		return 'A subagent launch needs a top-level "label": 2-4 words naming the child, for example "fix login retry". It names the child\'s session, status row and Rex tab. Add it and call again.';
+		return 'A subagent launch needs a "label" next to its agent and task: 2-4 words naming the child, for example "fix login retry". It names the child\'s session, status row and Rex tab. Add it and call again.';
 	}
 	return undefined;
 }

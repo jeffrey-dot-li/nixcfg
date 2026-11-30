@@ -232,7 +232,9 @@
     piMessenger
     (mkPiPackage {
       pname = "pi-subagents";
-      version = "0.90.0";
+      # Unreleased main: background runs from an interactive session have no
+      # default deadline and check in with the parent every 30 minutes (#3362).
+      version = "0.90.0-unstable-2026-11-28";
       patches = [
         ./patches/pi-subagents-rex-session-from-block.patch
         # A placed child's Rex tab shows its session name (its launch label).
@@ -240,9 +242,9 @@
       ];
       owner = "nicobailon";
       repo = "pi-subagents";
-      rev = "f8248a7d0851df3dec8313764bd0be89d261003d";
-      hash = "sha256-I8vK89gZ2o6nTL3N0vvE2/BHJVGJMS4m/VspBlsGYvE=";
-      npmDepsHash = "sha256-zQoj8ihfzkaOtknSnLpS5O7wyMpvNNwZV7TE4Ga8r+E=";
+      rev = "bee7e4b9e30f787282a0a95d39ea52ba4464bc4c";
+      hash = "sha256-lnp40Egr2h2n9sL/as+QFcAz5Ss8TyKPNxhW4M86E9Y=";
+      npmDepsHash = "sha256-aQLXSWjQZuH4miBPq1yrEln1+cZsoLzVGhCHafUXzew=";
     })
     (mkPiPackage {
       pname = "pi-web-access";

@@ -1,10 +1,27 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+const LAUNCH_KEYS = ["action", "agent", "task", "workflow", "workflowScript", "tasks", "chain"];
+
+/**
+ * The subagent request a call carries. The tool declares only `args`, so models that drop
+ * undeclared fields send the whole call nested: `subagent({args:{agent, task, ...}})`. A call
+ * with no launch or action field of its own but such fields inside `args` is that shape; a
+ * top-level `{workflow:"parallel", args:{tasks}}` is not, since it has its own `workflow`.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: subagent tool input is pi-subagents' own schema.
+export function subagentRequest(input: any): any {
+	if (!input || typeof input !== "object") return input;
+	const own = LAUNCH_KEYS.some((key) => input[key] !== undefined);
+	const nested = input.args && typeof input.args === "object" && !Array.isArray(input.args) ? input.args : undefined;
+	return !own && nested && LAUNCH_KEYS.some((key) => nested[key] !== undefined) ? nested : input;
+}
+
 /** External CLI agents cannot run in Rex tabs (pi-subagents rejects them there). */
 const EXTERNAL_AGENT = /^(claude-code|codex-exec|cursor-agent)(-writer)?$/;
 
 // biome-ignore lint/suspicious/noExplicitAny: subagent tool input is pi-subagents' own schema.
-export function addRexPlacement(input: any, env: NodeJS.ProcessEnv = process.env): boolean {
+export function addRexPlacement(call: any, env: NodeJS.ProcessEnv = process.env): boolean {
+	const input = subagentRequest(call);
 	if (!env.REX_BLOCK || env.PI_REX_SUBAGENT_TABS === "0") return false;
 	if (env.PI_SUBAGENT_CHILD === "1" || env.PI_SUBAGENTS_HERDR_BRIDGE === "1") return false;
 	if (!input || typeof input !== "object" || input.action) return false; // management calls

@@ -11,6 +11,11 @@ const run = (input, env = rex) => { const changed = addRexPlacement(input, env);
 assert.deepEqual(run({ agent: "worker", task: "x" }).input.options, { machine: "local" }, "single child in Rex");
 assert.deepEqual(run({ agent: "worker", task: "x", options: { model: "m" } }).input.options, { model: "m", machine: "local" }, "keeps other options");
 assert.deepEqual(run({ workflow: "parallel", args: { tasks: [] } }).input.options, { machine: "local" }, "built-in parallel");
+const nested = { args: { agent: "worker", task: "x", label: "l" } };
+assert.equal(addRexPlacement(nested, rex), true, "launch nested in args");
+assert.deepEqual(nested.args.options, { machine: "local" }, "placement goes inside the nested request");
+assert.equal(nested.options, undefined, "nothing added at the top level of a nested call");
+assert.equal(addRexPlacement({ args: { action: "status" } }, rex), false, "management call nested in args");
 for (const [what, input, env] of [
   ["outside Rex", { agent: "worker", task: "x" }, {}],
   ["explicit machine", { agent: "worker", task: "x", options: { machine: "gpu" } }, rex],
