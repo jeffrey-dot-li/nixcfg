@@ -98,6 +98,92 @@ Inline type hints: `:lua vim.lsp.inlay_hint.enable(true)` (`false` to hide).
 | `]x` / `[x` | Jump between merge conflicts |
 | `Space c o` / `c t` / `c b` / `c 0` | Take ours / theirs / both / none |
 
+## lazygit (`Space g g`)
+
+lazygit opens in a floating terminal over the editor; `q` quits it and closes
+the float (`Space g g` toggles it from the editor). Keys go to lazygit whenever
+its float is focused:
+it always enters terminal mode, and Space reaches lazygit at once instead of
+waiting for a `Space …` mapping. `?` lists every key for the panel you're in.
+
+Moving around:
+
+| Keys | Does |
+|---|---|
+| `Tab` / `←` `→` | Next / previous panel (Status, Files, Branches, Commits, Stash) |
+| `1`…`5` | Jump to that panel; `0` focuses the diff on the right |
+| `[` / `]` | Previous / next tab within a panel (e.g. Local branches / Remotes / Tags) |
+| `j` / `k`, `PgUp` / `PgDn` | Move in a list / scroll the diff |
+| `Enter` | Open the item: a file's hunks, a commit's files, a branch's commits |
+| `Esc` | Back out of a view, popup or filter |
+| `/` | Filter the current list |
+| `+` / `_` | Bigger / smaller layout (cycle through half and full screen) |
+| `z` / `Z` | Undo / redo the last git action (uses the reflog) |
+| `:` | Run a shell command |
+| `@` | Command log: the git commands lazygit ran |
+
+Files panel:
+
+| Keys | Does |
+|---|---|
+| `Space` | Stage / unstage the file |
+| `a` | Stage / unstage everything |
+| `c` / `C` | Commit (message box) / commit in your editor |
+| `A` | Amend the last commit with what's staged |
+| `w` | Commit without running hooks |
+| `s` / `S` | Stash all changes / stash options (staged only, keep index, …) |
+| `d` / `D` | Discard this file's changes / reset options (hard, soft, nuke) |
+| `e` / `o` | Edit the file / open it with the default app |
+| `i` | Add the file to `.gitignore` |
+| `P` / `p` / `f` | Push / pull / fetch |
+
+Staging individual lines (press `Enter` on a file):
+
+| Keys | Does |
+|---|---|
+| `Space` | Stage / unstage the selected line |
+| `a` | Toggle selecting the whole hunk |
+| `v` (or `Shift-↑`/`Shift-↓`) | Select a range of lines, then `Space` |
+| `Tab` | Switch between the unstaged and staged side |
+| `←` `→` / `h` `l` | Previous / next hunk |
+| `E` | Edit the hunk in your editor |
+| `Esc` | Back to the file list |
+
+Branches panel:
+
+| Keys | Does |
+|---|---|
+| `Space` / `c` | Check out the branch / check out by name |
+| `-` | Check out the previous branch |
+| `n` | New branch from the selected one |
+| `M` / `r` | Merge into / rebase the current branch onto the selected one |
+| `R` | Rename |
+| `f` | Fast-forward the branch to its upstream |
+| `u` | Set or unset the upstream |
+| `o` | Create a pull request |
+| `d` | Delete |
+
+Commits panel:
+
+| Keys | Does |
+|---|---|
+| `r` | Reword the commit message |
+| `s` / `f` | Squash into the commit below / mark as fixup (message dropped) |
+| `F` | Create a `fixup!` commit for the selected commit from staged changes |
+| `A` | Amend the selected commit with what's staged |
+| `Ctrl-j` / `Ctrl-k` | Move the commit down / up |
+| `i` | Start an interactive rebase from here |
+| `t` | Revert |
+| `C` then `V` | Copy commit(s) for cherry-pick, then paste onto the current branch |
+| `g` | Reset to this commit (soft, mixed, hard) |
+| `y` | Copy the hash, message, URL, … |
+| `Space` | Check out the commit (detached) |
+
+Stash panel: `Space` applies, `g` pops, `d` drops, `r` renames.
+
+Rex keeps `Ctrl-Tab` / `Ctrl-Shift-Tab` for switching its own tabs; plain
+`Tab` goes to lazygit.
+
 ## Moving and editing
 
 | Keys | Does |

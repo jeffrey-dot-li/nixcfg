@@ -167,8 +167,8 @@
   # Agent message board: presence, DMs and @all, file reservations and the
   # /messenger chat overlay. Its repo has no lockfile and it has no runtime
   # dependencies, so it is unpacked from the npm tarball. The patch keeps every
-  # message in an append-only archive and stops subagents and headless runs
-  # from auto-joining.
+  # message in an append-only archive, stops subagents and headless runs from
+  # auto-joining, and names each agent after its Pi session name.
   piMessenger =
     pkgs.runCommand "pi-messenger-0.15.2" {
       nativeBuildInputs = [pkgs.gnutar pkgs.gzip pkgs.patch];
@@ -239,6 +239,10 @@
         ./patches/pi-subagents-rex-session-from-block.patch
         # A placed child's Rex tab shows its session name (its launch label).
         ./patches/pi-subagents-rex-tab-title.patch
+        # A child placed on this machine saves its transcript to the run's
+        # session file, so it can be resumed (in a new tab with machine
+        # "local"); dismiss closes a finished child's tab, keeping it resumable.
+        ./patches/pi-subagents-resume-placed-child.patch
       ];
       owner = "nicobailon";
       repo = "pi-subagents";
@@ -328,9 +332,11 @@
         model = "agent-control-plane/gpt-6.1-sol";
         thinking = "medium";
       };
+      # ACP's Astra; the agent-gateway-dev route returns 403 and has no
+      # reasoning levels.
       oracle = {
-        model = "agent-gateway-dev/us.openai.gpt-6-astra";
-        thinking = "off";
+        model = "agent-control-plane/gpt-6-astra";
+        thinking = "high";
       };
     };
   };

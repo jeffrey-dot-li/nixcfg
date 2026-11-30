@@ -286,6 +286,26 @@
       # that never answer (Rex, and probably VS Code's) block Neovim for the full
       # timeout, e.g. on <leader>y (SwapRegisters reads +). So query only
       # terminals known to answer; otherwise paste returns what Neovim last copied.
+      # lazygit runs in a toggleterm float, which only starts in terminal mode
+      # when it opens. Re-entering the float (after Ctrl-Esc or a window switch)
+      # left it in normal mode, where Neovim takes keys such as Tab (<C-i>,
+      # jump forward) instead of lazygit. The terminal-mode <leader> mappings
+      # (Space t t, Space y s) also made Neovim hold every Space, lazygit's
+      # stage key, waiting for a mapping. In lazygit's buffer: always terminal
+      # mode when entered, and Space goes straight through.
+      luaConfigRC.lazygitKeys = ''
+        vim.api.nvim_create_autocmd({ "TermOpen", "BufEnter" }, {
+          pattern = "term://*lazygit*",
+          callback = function(args)
+            if not vim.b[args.buf].lazygit_keys then
+              vim.b[args.buf].lazygit_keys = true
+              vim.keymap.set("t", "<Space>", "<Space>", { buffer = args.buf, nowait = true, desc = "Space to lazygit" })
+            end
+            if vim.api.nvim_get_current_buf() == args.buf then vim.cmd("startinsert") end
+          end,
+        })
+      '';
+
       luaConfigRC.osc52 = ''
         local local_mac = vim.fn.has("mac") == 1 and vim.env.SSH_TTY == nil and vim.env.SSH_CONNECTION == nil
         if not local_mac then

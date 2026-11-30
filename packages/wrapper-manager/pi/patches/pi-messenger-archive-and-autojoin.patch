@@ -1,7 +1,34 @@
 diff -ru a/index.ts b/index.ts
---- a/index.ts	2026-11-29 14:10:31.099139000 -0500
-+++ b/index.ts	2026-11-29 14:10:31.258415471 -0500
-@@ -849,8 +849,11 @@
+--- a/index.ts	2026-11-30 11:20:17.133575000 -0500
++++ b/index.ts	2026-11-30 11:20:47.931602933 -0500
+@@ -47,6 +47,7 @@
+   generateAutoStatus,
+   computeStatus,
+   agentHasTask,
++  agentNameFromSessionName,
+ } from "./lib.ts";
+ import * as store from "./store.ts";
+ import * as handlers from "./handlers.ts";
+@@ -827,6 +828,18 @@
+   // Event Handlers
+   // ===========================================================================
+ 
++  // Follow the session name: naming or renaming the session (`/name`) renames this agent, so
++  // peers see the name the user chose. An explicit PI_AGENT_NAME is left alone.
++  pi.on("session_info_changed", async (_event, ctx) => {
++    if (!state.registered || process.env.PI_AGENT_NAME) return;
++    const wanted = agentNameFromSessionName(ctx.sessionManager?.getSessionName?.());
++    if (!wanted || wanted === state.agentName) return;
++    const available = store.findAvailableName(wanted, dirs);
++    if (!available || available === state.agentName) return;
++    const result = store.renameAgent(state, dirs, ctx, available, deliverMessage);
++    if (result.success) updateStatus(ctx);
++  });
++
+   pi.on("session_start", async (_event, ctx) => {
+     captureStatusContext(ctx);
+     state.cwd = ctx.cwd;
+@@ -849,8 +862,11 @@
      state.isHuman = ctx.hasUI;
      try { fs.rmSync(join(homedir(), ".pi/agent/messenger/feed.jsonl"), { force: true }); } catch {}
  
@@ -15,10 +42,51 @@ diff -ru a/index.ts b/index.ts
  
      if (!shouldAutoRegister) {
        maybeAutoOpenCrewOverlay(ctx);
+diff -ru a/lib.ts b/lib.ts
+--- a/lib.ts	2026-11-30 11:20:17.133764000 -0500
++++ b/lib.ts	2026-11-30 11:20:37.579122183 -0500
+@@ -339,6 +339,19 @@
+   }
+ }
+ 
++/** Longest agent name taken from a session name. */
++export const SESSION_AGENT_NAME_MAX = 40;
++
++/**
++ * An agent name from Pi's session name: whitespace becomes "-", other characters an agent name
++ * cannot hold are dropped (`PR review: auth` → `PR-review-auth`). Undefined when nothing usable is left.
++ */
++export function agentNameFromSessionName(sessionName: string | undefined): string | undefined {
++  if (!sessionName) return undefined;
++  const name = sessionName.trim().replace(/\s+/g, "-").replace(/[^a-zA-Z0-9_-]/g, "").replace(/-{2,}/g, "-").replace(/^-+/, "").slice(0, SESSION_AGENT_NAME_MAX).replace(/-+$/, "");
++  return name && isValidAgentName(name) ? name : undefined;
++}
++
+ export function isValidAgentName(name: string): boolean {
+   if (!name || name.length > 50) return false;
+   return /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(name);
 diff -ru a/store.ts b/store.ts
---- a/store.ts	2026-11-29 14:10:31.100194000 -0500
-+++ b/store.ts	2026-11-29 14:10:31.258103596 -0500
-@@ -1029,10 +1029,28 @@
+--- a/store.ts	2026-11-30 11:20:17.134680000 -0500
++++ b/store.ts	2026-11-30 11:20:37.579670351 -0500
+@@ -24,6 +24,7 @@
+   isProcessAlive,
+   normalizeAgentMailMessage,
+   generateMemorableName,
++  agentNameFromSessionName,
+   isValidAgentName,
+   pathMatchesReservation,
+ } from "./lib.ts";
+@@ -289,7 +290,8 @@
+   ensureDirSync(dirs.registry);
+ 
+   if (!state.agentName) {
+-    state.agentName = generateMemorableName(nameTheme);
++    // The session name the user gave this Pi, when it has one; otherwise a memorable name.
++    state.agentName = agentNameFromSessionName(ctx.sessionManager?.getSessionName?.()) ?? generateMemorableName(nameTheme);
+   }
+ 
+   const isExplicitName = !!process.env.PI_AGENT_NAME;
+@@ -1029,10 +1031,28 @@
    const random = Math.random().toString(36).substring(2, 8);
    const msgFile = join(targetInbox, `${Date.now()}-${random}.json`);
    fs.writeFileSync(msgFile, JSON.stringify(msg, null, 2));

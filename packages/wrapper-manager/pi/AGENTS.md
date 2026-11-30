@@ -73,6 +73,18 @@ out of this file.
   that it succeeded. One-off status/log checks are appropriate for diagnosis
   or when the user asks for progress, but not as a polling loop.
 
+## Subagents
+
+- Name every subagent launch with a short `label` (2-4 words); it names the
+  child's session, status row and tab.
+- When a child has finished and you have accepted its result, close it with
+  `subagent({ action: "dismiss", id })`. Its session is kept. Leave a child
+  whose result failed or is unclear open for the user to look at.
+- For a related follow-up, such as the same benchmark on another model or
+  another pass over the same files, resume that child with
+  `subagent({ action: "resume", id, message })` instead of launching a new
+  one: it already has the context. Launch a fresh child for unrelated work.
+
 ## Browser automation (Playwright MCP)
 
 - To check or iterate on a web page, drive it yourself with the `playwright`

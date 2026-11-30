@@ -13,3 +13,7 @@ AGENTS.local.md
 
 # Scratch Deno/TypeScript command script (matklad's make.ts pattern)
 make.local.ts
+
+# pi-messenger's per-project runtime state (activity feed, Crew tasks); the
+# rest of .pi/ (settings, prompts, project agents) can be committed
+.pi/messenger/

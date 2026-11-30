@@ -24,7 +24,8 @@ export function addRexPlacement(call: any, env: NodeJS.ProcessEnv = process.env)
 	const input = subagentRequest(call);
 	if (!env.REX_BLOCK || env.PI_REX_SUBAGENT_TABS === "0") return false;
 	if (env.PI_SUBAGENT_CHILD === "1" || env.PI_SUBAGENTS_HERDR_BRIDGE === "1") return false;
-	if (!input || typeof input !== "object" || input.action) return false; // management calls
+	// Management calls are left alone, except resume: a child resumed in Rex reopens in a tab too.
+	if (!input || typeof input !== "object" || (input.action && input.action !== "resume")) return false;
 	// Single children and the built-in parallel/chain workflows; not scripted workflows.
 	if (input.workflow === true || (typeof input.workflow === "string" && input.workflow.includes("/"))) return false;
 	if (typeof input.agent === "string" && EXTERNAL_AGENT.test(input.agent)) return false;

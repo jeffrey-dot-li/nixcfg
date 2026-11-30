@@ -447,6 +447,13 @@ send budget at the default level is 100 instead of 10.
   rg -i 'decision' ~/.pi/agent/messenger/archive/
   ```
 
+- **Agents are named after their session.** An agent joins under its Pi
+  session name instead of a random one (`PR review: auth` becomes
+  `PR-review-auth`; unusable characters are dropped, at most 40 characters),
+  and naming or renaming the session with `/name` renames the agent, inbox
+  included. A clash gets pi-messenger's usual suffix (`work2`); an unnamed
+  session keeps a random name until it is named; `PI_AGENT_NAME` still pins a
+  fixed name.
 - **No auto-join for subagents** (`PI_SUBAGENT_CHILD`, Rex-tab children) **or
   headless runs** (`pi -p`), which would crowd the roster with short-lived
   peers. They can still join with `pi_messenger({ action: "join" })`.
@@ -494,6 +501,18 @@ workflow scripts are not checked: each script child already has a required
 its session name and run-id suffix (`delegate: fix login retry · 89abcdef`)
 instead of `subagent-89abcdef`; the suffix keeps titles unique, which Rex
 cleanup after a failed `window new` relies on.
+`patches/pi-subagents-resume-placed-child.patch` makes a child placed on this
+machine resumable. Upstream refuses to resume a pane-placed child, because its
+Pi saved the transcript in its own sessions folder instead of the run's session
+file; with the patch the pane's Pi runs `pi --session <run's session file>`, so
+`resume` finds and restores it (in the background, or in a new tab with
+`machine: "local"`, which `rex-subagent-tabs.ts` adds to resume calls in Rex).
+`dismiss` on a finished placed child closes the tab it left open and keeps the
+run resumable; a resume closes a still-open tab first, so two Pis never write
+one transcript, and the revived child keeps its label. The shared instructions
+(`AGENTS.md`, "Subagents") tell agents to dismiss a child once its result is
+accepted and to resume it for related follow-ups. Offered upstream as
+nicobailon/pi-subagents#3411.
 `patches/pi-subagents-rex-session-from-block.patch` finds the Rex session from
 `REX_BLOCK`, since Rex sets `REX_BLOCK` but not `REX_SESSION`. Test:
 `node tests/subagent-labels.mjs`.
@@ -577,11 +596,11 @@ model arguments still take precedence; this configuration does not impose a
 | Playbook | `scout`                                                | `agent-control-plane/gpt-6-luna`          | `high`   |
 | Playbook | `delegate`                                             | `agent-control-plane/oss/deepseek-v4-1-flash-1017` | `high`   |
 | Working  | `worker`, `reviewer`, `researcher`, `evidence-auditor` | `agent-control-plane/gpt-6.1-sol`           | `medium` |
-| Highest  | `oracle`                                               | `agent-gateway-dev/us.openai.gpt-6-astra` | disabled |
+| Highest  | `oracle`                                               | `agent-control-plane/gpt-6-astra` | `high`   |
 
-Astra is registered without Pi reasoning-level support, so the `oracle`
-override explicitly disables `thinking` instead of inheriting the builtin
-`high` value. External Claude, Codex, and Cursor CLI roles are not remapped.
+`oracle` uses Astra through ACP, which supports reasoning levels; the earlier
+`agent-gateway-dev` route returned 403 and had no reasoning support, so it ran with
+`thinking` disabled.
 
 The local `agents/monitor.md` definition observes exactly one already-running
 task and defaults to an asynchronous run. It has `read`, `grep`, `find`, `ls`,
