@@ -36,7 +36,7 @@ Pushing and fetching do not use user.name or user.email; commits keep their auth
 - the re-queue limit is reached.
 
 ## Deadline
-There is no fixed deadline: the parent gets a check-in every 30 minutes and decides whether you keep going. If the parent sets one and you receive a "checkpoint and stop" steer, or you are told to stop, finish the current command and send the final report, including the phase, PR head SHA and any queue run ID so the run can be resumed. Never end without one.
+There is no fixed deadline: the parent gets check-ins (after 30 minutes, then at growing intervals) and decides whether you keep going. If the parent sets one and you receive a "checkpoint and stop" steer, or you are told to stop, finish the current command and send the final report, including the phase, PR head SHA and any queue run ID so the run can be resumed. Never end without one.
 
 ## Final report
 - failure(s), with run and job IDs and evidence;

@@ -15,7 +15,7 @@ index e04a3256..0a6fd916 100644
  	if (settings?.rex) return { machine: { provider: "rex", id: requested, target: settings.rex.ssh, cwd: validateRemoteCwd(remoteMachineCwd(input.stepCwd, settings.cwd, requested), requested) } };
  	return resolveHerdrMachinePlacement(input);
 diff --git a/src/runs/shared/rex-machine.ts b/src/runs/shared/rex-machine.ts
-index 8ad6cbd9..dc8e193b 100644
+index 8ad6cbd9..ce71d575 100644
 --- a/src/runs/shared/rex-machine.ts
 +++ b/src/runs/shared/rex-machine.ts
 @@ -41,14 +41,32 @@ function sessionConfirmed(stdout: string, session: string): boolean {
@@ -29,8 +29,8 @@ index 8ad6cbd9..dc8e193b 100644
 +function sessionOfBlock(env: NodeJS.ProcessEnv, server: string | undefined): string | undefined {
 +	const block = env.REX_BLOCK?.trim();
 +	if (!block) return undefined;
-+	let rex: string;
-+	try { rex = resolveRexBinary(env); } catch { return undefined; }
++	// A missing Rex CLI keeps its own error (with install guidance) rather than reading as "not inside Rex".
++	const rex = resolveRexBinary(env);
 +	const result = spawnSync(rex, [...rexGlobalArgs(server), "block", "inspect", block, "--json"], { encoding: "utf8", env: rexCommandEnv(env), timeout: REX_CALL_TIMEOUT_MS, maxBuffer: REX_MAX_OUTPUT, windowsHide: true });
 +	if (result.error || result.status !== 0) return undefined;
 +	try {
@@ -67,10 +67,18 @@ index 1c1ec1ba..122d2d9c 100644
  	it("runs local scripts with this process's PATH, kept literally", () => {
  		// A quote and a dollar sign are what shell re-quoting or expansion would damage; the
 diff --git a/test/unit/rex-pane-host.test.ts b/test/unit/rex-pane-host.test.ts
-index 534caa0b..a432d95d 100644
+index 534caa0b..1a8fd873 100644
 --- a/test/unit/rex-pane-host.test.ts
 +++ b/test/unit/rex-pane-host.test.ts
-@@ -137,6 +137,16 @@ describe("machine 'local' resolution", { skip: process.platform === "win32" }, (
+@@ -5,6 +5,7 @@ import * as os from "node:os";
+ import * as path from "node:path";
+ import { afterEach, beforeEach, describe, it } from "node:test";
+ import { localMachineAccess } from "../../src/runs/shared/local-machine-access.ts";
++import { REX_BUNDLE_BIN } from "../../src/runs/shared/rex-machine.ts";
+ import { formatHerdrMachineRunnerUnsupported, resolveMachinePlacement } from "../../src/runs/shared/herdr-machine.ts";
+ import { closeOwnedRexPane, connectRex, rexPaneHost, RexPlacedRunOwner } from "../../src/runs/shared/rex-pane-host.ts";
+ import type { RexMachineReference } from "../../src/shared/types.ts";
+@@ -137,6 +138,21 @@ describe("machine 'local' resolution", { skip: process.platform === "win32" }, (
  		assert.equal(fs.readFileSync(path.join(dir, "selectors"), "utf8").trim(), "unset unset unset");
  	});
  
@@ -82,6 +90,11 @@ index 534caa0b..a432d95d 100644
 +		assert.deepEqual(fs.readFileSync(path.join(dir, "calls"), "utf8").trim().split("\n"), ["--autostart=false -S unix:///tmp/fake-rex.sock block inspect block:parent --json", `--autostart=false -S unix:///tmp/fake-rex.sock session inspect ${session} --json`]);
 +		fs.rmSync(path.join(dir, "inspect.out")); fs.writeFileSync(path.join(dir, "inspect"), "3\n");
 +		assert.throws(() => resolveMachinePlacement({ machine: "local", cwd: dir, env: blockOnly }), /not running inside Rex/u);
++	});
++
++	it("reports a missing Rex CLI as such when only REX_BLOCK is set, not as running outside Rex", (t) => {
++		if (fs.existsSync(path.join(os.homedir(), REX_BUNDLE_BIN))) { t.skip("the Rex app bundle is installed on this machine"); return; }
++		assert.throws(() => resolveMachinePlacement({ machine: "local", cwd: dir, env: { PATH: path.join(dir, "no-bin"), REX_BLOCK: "block:parent" } }), /Rex CLI was not found/u);
 +	});
 +
  	it("fails closed outside Rex, for a session the server does not know, and when the server is unreachable", () => {

@@ -103,19 +103,19 @@ index 4e4c10f3..42d2e04e 100644
  		assert.throws(() => buildInProcessChildLaunch({ ...baseInput("serialized"), requiredExtensions: [{ id: "unsafe id", path: "/tmp/provider.mjs" }] }), /safe id/);
  		assert.throws(() => buildInProcessChildLaunch({ ...baseInput("serialized"), requiredExtensions: [{ id: "provider", path: "relative.mjs" }] }), /absolute/);
 diff --git a/test/unit/rex-pane-host.test.ts b/test/unit/rex-pane-host.test.ts
-index 534caa0b..a90a7822 100644
+index 1a8fd873..45bf44bd 100644
 --- a/test/unit/rex-pane-host.test.ts
 +++ b/test/unit/rex-pane-host.test.ts
-@@ -6,7 +6,7 @@ import * as path from "node:path";
- import { afterEach, beforeEach, describe, it } from "node:test";
+@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
  import { localMachineAccess } from "../../src/runs/shared/local-machine-access.ts";
+ import { REX_BUNDLE_BIN } from "../../src/runs/shared/rex-machine.ts";
  import { formatHerdrMachineRunnerUnsupported, resolveMachinePlacement } from "../../src/runs/shared/herdr-machine.ts";
 -import { closeOwnedRexPane, connectRex, rexPaneHost, RexPlacedRunOwner } from "../../src/runs/shared/rex-pane-host.ts";
 +import { closeOwnedRexPane, connectRex, REX_TAB_TITLE_NAME_MAX_CHARS, rexPaneHost, RexPlacedRunOwner, rexTabTitle } from "../../src/runs/shared/rex-pane-host.ts";
  import type { RexMachineReference } from "../../src/shared/types.ts";
  
  // A fake `rex` on disk: it logs its argv, prints <kind>.out when present, and exits with the next scripted code for each command kind.
-@@ -103,6 +103,25 @@ describe("Rex pane host exit codes and cleanup", { skip: process.platform === "w
+@@ -104,6 +104,25 @@ describe("Rex pane host exit codes and cleanup", { skip: process.platform === "w
  		} finally { restore(); }
  	});
  

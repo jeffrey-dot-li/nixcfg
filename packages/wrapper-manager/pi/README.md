@@ -484,8 +484,11 @@ alone; `PI_REX_SUBAGENT_TABS=0` turns it off. Test:
 
 pi-subagents is pinned to an unreleased `main` commit (`0.90.0-unstable-2026-11-28`)
 for one change: background runs started from an interactive session no longer
-stop at a 30-minute default deadline; the parent gets a check-in every 30
-minutes instead. Foreground runs and runs from `pi -p` or a child session keep
+stop at a 30-minute default deadline; the parent gets check-ins instead, backing
+off from 30 minutes (30, 60, 120, 240, 480, then every 4 hours, with
+`patches/pi-subagents-check-in-throttle.patch`; `control.checkInAfterMs` sets the
+first). Check-ins for runs that are no longer running, or more than 10 minutes
+old when the parent catches up, are dropped. Foreground runs and runs from `pi -p` or a child session keep
 the 30-minute default, and an explicit `timeoutMs` is still a hard deadline.
 Move back to a release tag once one includes it.
 
@@ -513,6 +516,16 @@ one transcript, and the revived child keeps its label. The shared instructions
 (`AGENTS.md`, "Subagents") tell agents to dismiss a child once its result is
 accepted and to resume it for related follow-ups. Offered upstream as
 nicobailon/pi-subagents#3411.
+`patches/pi-subagents-status-context-usage.patch` shows how full each child's
+context is in the status the parent reads (`ctx 84k/200k (42%) | 1.2M tok`, with
+the peak after a compaction), not only the tokens it spent (#3419).
+`patches/pi-subagents-child-slash.patch`
+adds `subagent({ action: "slash", id, message })`, which runs `/compact
+[instructions]`, `/model <provider/id>`, `/thinking <level>`, `/name <name>` or
+`/session` in a running child, as you type them in Pi: `/compact` waits for the
+child's current turn to end, compacts, and the child continues its task in the
+same run (#3418). The five pi-subagents patches are a sequence: each applies to
+the tree the previous ones leave, so regenerate them in order when the pin moves.
 `patches/pi-subagents-rex-session-from-block.patch` finds the Rex session from
 `REX_BLOCK`, since Rex sets `REX_BLOCK` but not `REX_SESSION`. Test:
 `node tests/subagent-labels.mjs`.
@@ -627,7 +640,8 @@ with a final report. Its model (DeepSeek V4.1 Flash, `medium`) comes from its
 own frontmatter, not the overrides above. It runs asynchronously with no
 fixed deadline: pi-subagents (unreleased main, pinned for this) lets a
 background run from an interactive session keep going and gives the parent a
-check-in every 30 minutes, so the parent decides when to stop it. An explicit
+check-in after 30 minutes and then at growing intervals (60, 120, 240 minutes …),
+so the parent decides when to stop it. An explicit
 `timeoutMs` on the launch is still a hard deadline. Its HTTPS fallback
 runs `GIT_CONFIG_GLOBAL=/dev/null git -c 'credential.helper=!gh auth
 git-credential' push https://...`: the global gitconfig rewrites every

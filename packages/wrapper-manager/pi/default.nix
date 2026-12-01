@@ -233,7 +233,8 @@
     (mkPiPackage {
       pname = "pi-subagents";
       # Unreleased main: background runs from an interactive session have no
-      # default deadline and check in with the parent every 30 minutes (#3362).
+      # default deadline and check in with the parent (#3362; backed off by
+      # pi-subagents-check-in-throttle.patch).
       version = "0.90.0-unstable-2026-11-28";
       patches = [
         ./patches/pi-subagents-rex-session-from-block.patch
@@ -243,6 +244,18 @@
         # session file, so it can be resumed (in a new tab with machine
         # "local"); dismiss closes a finished child's tab, keeping it resumable.
         ./patches/pi-subagents-resume-placed-child.patch
+        # Status shows each child's current context (ctx 84k/200k (42%)), not
+        # only the tokens it spent, so the parent can tell when to compact.
+        ./patches/pi-subagents-status-context-usage.patch
+        # subagent({ action: "slash", id, message: "/compact ..." }) runs
+        # /compact, /model, /thinking, /name or /session in a running child;
+        # /compact waits for the child's turn to end, then it continues.
+        ./patches/pi-subagents-child-slash.patch
+        # Check-ins back off (30, 60, 120, 240, 480 min, then every 4 h) instead
+        # of every 30 min, and the parent drops those for runs that have stopped
+        # or that it reads from a stale backlog, so they stop costing it turns.
+        # control.checkInAfterMs sets the first one.
+        ./patches/pi-subagents-check-in-throttle.patch
       ];
       owner = "nicobailon";
       repo = "pi-subagents";
@@ -508,6 +521,11 @@
         )
       # pi-footer was removed (pi-cc-extensions draws the footer); drop its config.
       | del(.footer)
+      # Deliver everything queued in one model call instead of one per call, so
+      # a burst of subagent notices (sent as steering messages) costs one turn.
+      # Defaults only: a mode chosen in /settings is kept.
+      | .steeringMode = (.steeringMode // "all")
+      | .followUpMode = (.followUpMode // "all")
       | .subagents = (
           ((.subagents // {}) | if type == "object" then . else {} end)
           * $managedSubagents
