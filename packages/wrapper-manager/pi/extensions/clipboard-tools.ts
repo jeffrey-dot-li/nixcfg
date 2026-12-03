@@ -12,15 +12,15 @@ import { copyToClipboard, type ExtensionAPI, type ExtensionContext } from "@eare
  *   the last assistant response, as Pi's built-in Ctrl+X does. The built-in
  *   `app.message.copy` moves to Ctrl+Shift+X (the wrapper's keybindings), where
  *   it still copies the selected message in /tree and sign-in URLs.
- * - /clip opens a picker of the last response, each of its code blocks, and
- *   recent messages, and copies the chosen one.
+ * - /clip opens a picker of the last response and the recent messages, newest
+ *   first, each followed by its code blocks, and copies the chosen one.
  */
 
 const RECENT_MESSAGES = 20;
 const PREVIEW_CHARS = 70;
 
 type Role = "user" | "assistant";
-interface Message {
+export interface Message {
 	role: Role;
 	text: string;
 }
@@ -44,24 +44,15 @@ export default function clipboardTools(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("clip", {
-		description: "Copy the last response, one of its code blocks, or a recent message (source text, no wrapping)",
+		description: "Copy a recent message or one of its code blocks (source text, no wrapping)",
 		handler: async (_args, ctx) => {
 			const all = messages(ctx);
-			const choices: Array<{ label: string; text: string }> = [];
 			const last = all.findLast((message) => message.role === "assistant");
-			if (last) {
-				choices.push({ label: `Last response · ${preview(last.text)}`, text: last.text });
-				codeBlocks(last.text).forEach((block, index) =>
-					choices.push({
-						label: `Code block ${index + 1}${block.language ? ` (${block.language})` : ""} · ${preview(block.code)}`,
-						text: block.code,
-					}),
-				);
-			}
-			for (const message of all.slice(-RECENT_MESSAGES).reverse()) {
-				if (message === last) continue;
-				choices.push({ label: `${message.role === "user" ? "You" : "Pi"} · ${preview(message.text)}`, text: message.text });
-			}
+			const recent = all.slice(-RECENT_MESSAGES).reverse();
+			// The last response leads even when an older one was cut off by the window.
+			if (last && !recent.includes(last)) recent.unshift(last);
+			else if (last) recent.unshift(...recent.splice(recent.indexOf(last), 1));
+			const choices = clipChoices(recent, last);
 			if (!choices.length) {
 				ctx.ui.notify("Nothing to copy yet", "warning");
 				return;
@@ -74,6 +65,26 @@ export default function clipboardTools(pi: ExtensionAPI) {
 			if (choice) await copy(ctx, choice.text, "Copied");
 		},
 	});
+}
+
+/**
+ * Picker entries: each message, newest first (the last response leads), followed
+ * by its fenced code blocks, so an older answer's commands can be copied too.
+ */
+export function clipChoices(recent: Message[], last: Message | undefined): Array<{ label: string; text: string }> {
+	const choices: Array<{ label: string; text: string }> = [];
+	for (const message of recent) {
+		const who = message === last ? "Last response" : message.role === "user" ? "You" : "Pi";
+		choices.push({ label: `${who} · ${preview(message.text)}`, text: message.text });
+		const blocks = codeBlocks(message.text);
+		blocks.forEach((block, index) =>
+			choices.push({
+				label: `   ↳ code${blocks.length > 1 ? ` ${index + 1}` : ""}${block.language ? ` (${block.language})` : ""} · ${preview(block.code)}`,
+				text: block.code,
+			}),
+		);
+	}
+	return choices;
 }
 
 async function copy(ctx: ExtensionContext, text: string, done: string): Promise<boolean> {

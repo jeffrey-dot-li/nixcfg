@@ -540,8 +540,9 @@ prebuilt binary, so that path is not patched here. Instead:
   paste it back later. With an empty editor it copies the last assistant
   response, like Pi's built-in `Ctrl+X`. Pi reserves the built-in copy key from
   extensions, so `app.message.copy` moves to `Ctrl+Shift+X`.
-- `/clip` picks the last response, each of its fenced code blocks (without the
-  fences), or one of the last 20 messages, and copies its source text.
+- `/clip` lists the last response and the last 20 messages, newest first, each
+  followed by its fenced code blocks (without the fences), and copies the chosen
+  one's source text.
 
 ### Manual tool approval
 
