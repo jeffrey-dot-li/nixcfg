@@ -123,5 +123,35 @@ out of this file.
   configs, diffs), always put it in a fenced code block. The `/clip` command
   copies from the last response's fenced code blocks, so content not inside
   fences cannot be selected through it.
+## Getting a PR merged
+
+Review rounds, not CI, set how fast PRs merge: each round of bot findings,
+fixes, push and re-review costs 30 to 60 minutes. So:
+
+- Review before the first push. Run a reviewer pass over the full diff
+  (correctness, concurrency, timeouts and bounds, docs that the change makes
+  wrong, missing tests), fix everything it finds in one batch, then push.
+- In docs and comments you changed, check each "never", "always", "every",
+  "only", "nothing", "at most" and "can't" against the code, then scope
+  it or drop it. Describe a mechanism in one place and link to it; every
+  restated copy is another place a reviewer finds an edge case.
+- Open the PR description with a "Review focus" section: what a reviewer
+  most needs to check, and what merging it triggers (a deploy, an apply).
+- Own your PR's minor review findings: a wrong or missing doc or comment, an
+  unbounded test wait or missing assertion, a typo, a one-line in-scope fix.
+  Check each against the code, fix it or explain why it doesn't apply, reply
+  with the SHA, and resolve the thread. Take behaviour changes, design
+  questions and security-sensitive findings to the user (or your parent).
+- When the PR is ready, hand it to the user's `pr-manager` with its number,
+  branch, head SHA, worktree and anything that gates its merge. The user
+  approves it; then `pr-manager` gets it merged and sends you any findings
+  or failures, and the merge commit.
+- Merging yourself: enable auto-merge once the review bots' checks have
+  completed on the head (`gh pr merge <n> --auto`). A push doesn't always
+  cancel it, so run `gh pr merge <n> --disable-auto` before pushing to an
+  armed PR, and re-enable it after the bots finish on the new head.
+- Don't hold PRs back to queue them one at a time; the merge queue tests
+  each group against the PRs ahead of it.
+
 <!-- Add your universal rules below. This file is packaged by Nix, not linked
      over ~/.pi/agent/AGENTS.md. That file remains available for local rules. -->
