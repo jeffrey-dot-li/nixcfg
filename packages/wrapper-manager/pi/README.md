@@ -637,14 +637,30 @@ processes, logs, health endpoints, resource state, and Git identity, but that
 tool is technically capable of mutation. Replace it with a narrow custom tool
 if capability-level read-only enforcement becomes necessary.
 
-The local `agents/pr-shepherd.md` drives exactly one pull request to merged:
-it diagnoses failed checks or merge-queue runs, makes minor fixes within the
-scope the parent's task sets, re-queues (at most twice for infra flakes), and
-waits with one blocking `gh pr checks --watch` or `gh run watch` per wait. It
-reports each phase with `contact_supervisor`, escalates out-of-scope fixes,
-product bugs, approvals, destructive steps and cluster access, and always ends
-with a final report. Its model (DeepSeek V4.1 Flash, `medium`) comes from its
-own frontmatter, not the overrides above. It runs asynchronously with no
+The local `agents/pr-manager.md` definition takes pull requests from other
+agents, holds them in a "ready to review" list until the operator approves
+them, and gets approved ones merged through a single `pr-shepherd` run. It
+counts an approval given by the operator (in a session or on GitHub) or relayed
+by the PR's author agent; anything else it confirms with the operator. It
+routes non-minor review findings and real failures back to each PR's author
+agent, orders PRs that overlap or gate each other (for example a PR whose merge
+deploys prod), and tells authors and the operator about merges and de-queues.
+It does not review code and does not do the mechanical merge work. Its model
+(Claude Opus) comes from its own frontmatter.
+
+The local `agents/pr-shepherd.md` definition does the last mile for PRs the
+operator has already approved: keeping CI green, handling minor review threads,
+merging main in, arming and watching the merge queue. Its parent (usually
+`pr-manager`) gives it a set of PRs, each with its own rules. It arms a PR
+only after both review bots have completed on the head and no review threads
+are unresolved, disables auto-merge before pushing to an armed PR, and sends
+behaviour, design and security findings to its parent unresolved. Each wait is
+one blocking `gh pr checks --watch` or `gh run watch` of at most ten minutes. It
+re-queues at most twice, and only for flakes its parent catalogued, escalates
+missing approvals, unclassified failures, destructive steps and cluster
+access, and always ends with a final report. Its model (DeepSeek V4.1 Flash,
+`medium`) comes from its own frontmatter, not the overrides above. It runs
+asynchronously with no
 fixed deadline: pi-subagents (unreleased main, pinned for this) lets a
 background run from an interactive session keep going and gives the parent a
 check-in after 30 minutes and then at growing intervals (60, 120, 240 minutes …),
