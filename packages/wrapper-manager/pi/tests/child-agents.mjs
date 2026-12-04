@@ -89,7 +89,8 @@ assert.equal(mailbox.isProcessAlive(2 ** 22 + 12345), false);
 	assert.ok(!granted.includes("--tools"));
 
 	const replaced = options.childToolArgs(["read", "grep", "pi_messenger"]);
-	assert.deepEqual(replaced.slice(0, 2), ["--tools", "read,grep,pi_messenger"]);
+	assert.deepEqual(replaced.slice(0, 2), ["--tools", "read,grep,pi_messenger,reply_to_parent"], "reply_to_parent survives an explicit selection");
+	assert.deepEqual(options.childToolArgs(["read", "reply_to_parent"]).slice(0, 2), ["--tools", "read,reply_to_parent"]);
 	assert.ok(!excludes(replaced).includes("pi_messenger"), "a named tool is not also excluded");
 }
 

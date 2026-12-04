@@ -16,7 +16,8 @@ export const DEFAULT_EXCLUDED_TOOLS = [
 /**
  * The CLI tool arguments for a child. `tools` entries with a sign adjust the
  * default exclusions ("+mcp__*" grants, "-bash" removes); plain names replace the
- * default selection (`--tools`). Exclusions apply either way unless granted.
+ * default selection (`--tools`; reply_to_parent is always added). Exclusions apply
+ * either way unless granted.
  */
 export function childToolArgs(tools: string[] | undefined): string[] {
 	const excluded = new Set(DEFAULT_EXCLUDED_TOOLS);
@@ -31,6 +32,9 @@ export function childToolArgs(tools: string[] | undefined): string[] {
 			excluded.delete(trimmed);
 		}
 	}
+	// An explicit selection turns off every other tool, extension tools included; the child
+	// still needs reply_to_parent, its only way to report back.
+	if (allow.length && !allow.includes("reply_to_parent")) allow.push("reply_to_parent");
 	return [...(allow.length ? ["--tools", allow.join(",")] : []), ...(excluded.size ? ["--exclude-tools", [...excluded].join(",")] : [])];
 }
 
