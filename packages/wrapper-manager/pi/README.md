@@ -475,6 +475,44 @@ send budget at the default level is 100 instead of 10.
 Limits: one machine (the board is files under `~/.pi/agent/messenger`), and no
 mailbox for offline agents: a message to an agent that has left fails.
 
+## Child agents
+
+`extensions/child-agents/` (design: `child-agents-spec.md`) replaces
+pi-subagents' model with a simpler one: a child agent is an ordinary Pi session
+that a parent session starts and controls. It has the same wrapper, extensions,
+AGENTS.md and tool rules (60-second Bash with background hand-off, background
+tasks); ending a turn leaves it idle, waiting for a background-task notice, a
+message from its parent, or input typed in its tab.
+
+- **Parent:** the `agent` tool (`spawn`, `send`, `list`, `compact`,
+  `configure`, `stop`), `/agents` (pick a child: show its Rex tab, message,
+  compact, stop), and a footer count (`agents 2 · 1 busy · 1 done`).
+- **Child:** `reply_to_parent({ message, final })`, the only way it reports.
+  Each reply wakes the parent (styled like a prompt, `⇠ name update|final`);
+  `final: true` marks the child done, and the parent then stops it.
+- **Defaults:** `agent-control-plane/oss/deepseek-v4-1-flash-1017`, thinking
+  `high`; the normal tools minus `pi_messenger`, MCP (`mcp`, `mcp__*`; the
+  adapter connects lazily, so its servers never start), `agent` (no
+  grandchildren) and `ask_user_question`. `spawn` takes `model`, `thinking`,
+  `instructions` (appended to the child's system prompt) and `tools`
+  (`["+mcp__*"]` grants, `["-bash"]` removes, plain names replace the set).
+- **Where:** a Rex tab when a Rex server answers (the parent's Rex session if
+  it runs in Rex, else a session `agents: <project>`), opened without focus and
+  titled `name · busy|idle|done`; otherwise a detached tmux session
+  `pi-agent-<id>` (`tmux attach -t pi-agent-<id>`).
+- **Channel:** mailbox files under `~/.local/state/pi/agents/<parent session
+  id>/` (`parent/` inbox, `<child>/inbox/`, `<child>/status.json`,
+  `meta.json`), addressed by ids, written atomically, read on directory events
+  and a 3-second rescan.
+- **Lifecycle:** a parent reload or resume reattaches to its children; a child
+  whose parent's process has been gone for 5 minutes stops itself (a VS Code
+  reload ends the process the same way a quit does, so it cannot stop children
+  at once).
+
+Tests: `node --experimental-strip-types tests/child-agents.mjs` (mailbox, tool
+arguments, names). pi-subagents is still installed during the transition;
+children exclude its `subagent` and `contact_supervisor` tools.
+
 ## Tool timing and Rex subagent tabs
 
 `extensions/tool-timing.ts` tells the model how long slow tool calls took. A

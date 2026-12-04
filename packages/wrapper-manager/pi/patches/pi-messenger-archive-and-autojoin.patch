@@ -87,7 +87,7 @@ diff -ruN a/index.ts b/index.ts
 -      matchesAutoRegisterPath(state.cwd, config.autoRegisterPaths);
 +    // Subagent children and headless runs (`pi -p`) do not join on their own:
 +    // they would crowd the roster with short-lived peers. They can still join.
-+    const isSubagent = process.env.PI_SUBAGENT_CHILD === "1" || process.env.PI_SUBAGENTS_HERDR_BRIDGE === "1";
++    const isSubagent = process.env.PI_SUBAGENT_CHILD === "1" || process.env.PI_SUBAGENTS_HERDR_BRIDGE === "1" || Boolean(process.env.PI_AGENT_PARENT);
 +    const shouldAutoRegister = ctx.hasUI && !isSubagent && (config.autoRegister ||
 +      matchesAutoRegisterPath(state.cwd, config.autoRegisterPaths));
  

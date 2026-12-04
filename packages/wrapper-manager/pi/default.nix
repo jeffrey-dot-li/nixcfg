@@ -215,7 +215,8 @@
           "./extensions/clipboard-tools.ts",
           "./extensions/rex-subagent-tabs.ts",
           "./extensions/tool-timing.ts",
-          "./extensions/subagent-labels.ts"
+          "./extensions/subagent-labels.ts",
+          "./extensions/child-agents/index.ts"
         ],
         "subagents": {
           "agents": ["./agents"]
@@ -572,8 +573,8 @@
     # pi-cc-extensions >= 1.0 reads pi-cc-extensions.json; it migrates a legacy
     # claude-code-style.json once and then ignores it, so manage the new file
     # (taking the legacy one as input the first time) and drop the legacy copy.
-    # excludeRenderers gains "bash" and "pi_messenger" (the patched messenger draws
-    # its own one-line tool calls); the footer keys in managedCcFooter are reset
+    # excludeRenderers gains "bash", "pi_messenger" and "agent" (the patched
+    # messenger and child-agents draw their own one-line tool calls); the footer keys in managedCcFooter are reset
     # on every launch (see the note above managedCcFooter). Everything else,
     # including choices saved from its config panel, is kept.
     ccext="$config_dir/pi-cc-extensions.json"
@@ -595,7 +596,7 @@
           ((.excludeRenderers // [])
             | if type == "array" then . else [] end
             | map(select(type == "string")))
-          + ["bash", "pi_messenger"]
+          + ["bash", "pi_messenger", "agent"]
           | unique
         )
       | . * $footer
