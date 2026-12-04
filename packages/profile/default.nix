@@ -16,7 +16,6 @@
   unar,
   hexyl,
   dust,
-  magic-wormhole-rs,
   fd,
   libarchive,
   # dogdns,

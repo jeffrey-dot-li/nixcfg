@@ -1,5 +1,6 @@
 {
   age = {
+    identityPaths = ["/etc/age/latte-pq-key.txt"];
     secrets = {
       cloudflared-environment = {
         file = ../../../secrets/cloudflared-environment.age;

@@ -41,6 +41,7 @@
   };
   environment.systemPackages = with pkgs; [
     inputs.agenix.packages.${system}.agenix
+    age
     cloudflared
   ];
 }

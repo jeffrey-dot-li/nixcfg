@@ -1,8 +1,19 @@
-# Cloudflared token format: (THIS IS WHAT YOU PUT IN THE `cloudflared-environement.age` FILE)
+# Cloudflared token format
+
+Put this in `secrets/cloudflared-environment.age`:
 https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/configure-tunnels/tunnel-run-parameters/#token
-`TUNNEL_TOKEN="ey..."`
 
-Can check with `TUNNEL_TOKEN="ey..." cloudflared tunnel --no-autoupdate run`
+```sh
+TUNNEL_TOKEN="ey..."
+```
 
-sudo -E agenix -e cloudflared-environment.age -i /etc/ssh/ssh_host_ed25519_key
-agenix -e cloudflared-environment.age
+Test manually:
+```sh
+TUNNEL_TOKEN="ey..." cloudflared tunnel --no-autoupdate --post-quantum run
+```
+
+Edit with your PQ age key:
+```sh
+cd secrets
+agenix -e cloudflared-environment.age -i ~/.config/age/pq-key.txt
+```
