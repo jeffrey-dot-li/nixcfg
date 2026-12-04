@@ -264,6 +264,39 @@ Reconnect via the SSH host alias and confirm:
   and confirm it drops into fish (not just plain `ssh` from a local terminal)
   — this exercises the `.bashrc` path, not just `.profile`.
 
+## Step 4.5: Cap your processes' memory (ordinary VM with systemd)
+
+Without a cap, a few parallel builds (two `cargo` builds start a compiler per
+core each) can use all the RAM. With no swap, the kernel then thrashes for many
+minutes before its OOM killer acts, and nothing answers, SSH included; the only
+way out is a hard reset. Cap the user's slice instead, leaving headroom for
+`system.slice` (sshd, tailscaled, Docker):
+
+```bash
+free -g    # total RAM; leave about 6 GiB (or 10%) outside the cap
+sudo systemctl set-property "user-$(id -u).slice" MemoryMax=56G   # for 62 GiB
+cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/memory.max"   # bytes
+```
+
+Everything you run sits in that slice: SSH sessions (and the VS Code / Cursor
+server they start), the systemd user manager's services (Rex, tmux, pi's
+background tasks). At the cap the kernel kills the largest process in the slice
+at once, so the VM stays reachable. `set-property` writes
+`/etc/systemd/system.control/user-<uid>.slice.d/50-MemoryMax.conf`, which
+persists across reboots. Docker containers run in `system.slice`, outside the
+cap; give memory-heavy ones `--memory` / `mem_limit`.
+
+Check that the kernel enforces it (exit 137, one `oom_kill` in `memory.events`):
+
+```bash
+systemd-run --user --scope -q -p MemoryMax=1G -p MemorySwapMax=0 \
+  python3 -c 'bytearray(2 * 1024**3)'; echo "exit=$?"
+```
+
+This replaces name-matching memory watchdogs (`jeffrey-cohere-new` had
+`cursor-memory-watchdog` from `~/workflow`, which missed pi, `cargo`/`rustc`
+and `~/.vscode-server`); disable those so they don't race the cap.
+
 ## Step 5: Pi Coding extension in remote VS Code / Cursor
 
 Pi Coding (`jeffrey-dot-li.pi-coding`) is our fork of

@@ -453,7 +453,13 @@ send budget at the default level is 100 instead of 10.
   and naming or renaming the session with `/name` renames the agent, inbox
   included. A clash gets pi-messenger's usual suffix (`work2`); an unnamed
   session keeps a random name until it is named; `PI_AGENT_NAME` still pins a
-  fixed name.
+  fixed name. The rename moves the inbox watcher to the new inbox, as
+  pi-messenger's own `rename` action does; without that, an idle agent never
+  woke for messages sent to its new name.
+- **No lost half-written messages.** Messages are written to a temporary file
+  and renamed into the inbox, and an inbox file that does not parse yet is
+  retried for 5 seconds instead of deleted. Test:
+  `node --experimental-strip-types tests/messenger-rename-wake.mjs <pi-messenger path>`.
 - **No auto-join for subagents** (`PI_SUBAGENT_CHILD`, Rex-tab children) **or
   headless runs** (`pi -p`), which would crowd the roster with short-lived
   peers. They can still join with `pi_messenger({ action: "join" })`.
