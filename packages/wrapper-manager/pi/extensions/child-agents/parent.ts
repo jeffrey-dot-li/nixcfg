@@ -23,6 +23,8 @@ import { type ReplyDetails, renderAgentCall, renderAgentResult, renderReply } fr
 
 const STOP_GRACE_MS = 20_000;
 const FOOTER_MS = 5_000;
+/** A child that has not written its status this long after launch never started as a child. */
+const START_TIMEOUT_MS = 45_000;
 
 interface Child {
 	meta: ChildMeta;
@@ -37,6 +39,8 @@ export function parentAgent(pi: ExtensionAPI, root: string): void {
 	let footer: NodeJS.Timeout | undefined;
 	/** Children this parent asked to stop: their "stopped" notice is expected. */
 	const stopping = new Set<string>();
+	/** Children already reported as failing to start. */
+	const reportedNoStart = new Set<string>();
 
 	const dirOf = () => parentDir(root, sessionId!);
 
@@ -66,6 +70,27 @@ export function parentAgent(pi: ExtensionAPI, root: string): void {
 	};
 
 	const send = (child: Child, message: ToChild) => post(path.join(childDir(root, sessionId!, child.meta.id), "inbox"), message);
+
+	/** Wake the parent about a child that launched but never came up as a child. */
+	const checkStarts = () => {
+		for (const child of children()) {
+			const { meta, status } = child;
+			if (status || reportedNoStart.has(meta.id) || stopping.has(meta.id)) continue;
+			const age = Date.now() - Date.parse(meta.startedAt);
+			if (age < START_TIMEOUT_MS || age > 10 * START_TIMEOUT_MS) continue;
+			reportedNoStart.add(meta.id);
+			const where = meta.host === "rex" ? "its Rex tab" : `tmux session ${meta.tmuxSession}`;
+			pi.sendMessage(
+				{
+					customType: "agent_stopped",
+					content: `Child agent ${meta.name} (id ${meta.id}) did not start as a child within ${START_TIMEOUT_MS / 1000}s: it has not read its task. Check ${where}; stop it with agent({ action: "stop", id: "${meta.id}" }) and do the work another way if it does not recover.`,
+					display: true,
+					details: { childId: meta.id, name: meta.name },
+				},
+				{ triggerTurn: true, deliverAs: "steer" },
+			);
+		}
+	};
 
 	const updateFooter = () => {
 		const ctx = ctxRef;
@@ -280,6 +305,7 @@ Actions:
 		if (footer) clearInterval(footer);
 		footer = setInterval(() => {
 			if (fs.existsSync(dirOf())) writeParentRecord();
+			checkStarts();
 			updateFooter();
 		}, FOOTER_MS);
 		footer.unref?.();

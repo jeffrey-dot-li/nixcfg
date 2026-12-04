@@ -83,7 +83,11 @@ function envFlags(env: Record<string, string>, flag: string): string[] {
 }
 
 async function launchInRex(rex: string, spec: LaunchSpec, pi: string): Promise<Launched> {
-	const command = ["--", pi, ...spec.piArgs];
+	// The child's identity goes in the command itself (`env K=V pi ...`): older Rex servers
+	// ignore --env without an error, which left children not knowing they were children.
+	// --env stays too, so newer servers save the variables with the terminal for resume.
+	const envBinary = onPath("env") ?? "/usr/bin/env";
+	const command = ["--", envBinary, ...Object.entries(spec.env).map(([key, value]) => `${key}=${value}`), pi, ...spec.piArgs];
 	const env = envFlags(spec.env, "--env");
 	const block = process.env.REX_BLOCK;
 	if (block) {
