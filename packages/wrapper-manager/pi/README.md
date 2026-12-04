@@ -456,6 +456,14 @@ send budget at the default level is 100 instead of 10.
   fixed name. The rename moves the inbox watcher to the new inbox, as
   pi-messenger's own `rename` action does; without that, an idle agent never
   woke for messages sent to its new name.
+- **Clearer transcript** (`render.ts`). An incoming message looks like a user
+  prompt: the user-message background, a `✉ Sender → you · 2m ago` header and
+  a Markdown body, so it is clear a message from outside started the turn. Each
+  `pi_messenger` call is one line (`✉ → Rex: Thanks…`, `⚑ reserve src/`,
+  `☰ list agents`); expanding (`Ctrl+O`) shows the whole message and result,
+  and a failed call shows its error on a second line. The wrapper adds
+  `pi_messenger` to pi-cc-extensions' `excludeRenderers` so this rendering is
+  used instead of its tool card.
 - **No lost half-written messages.** Messages are written to a temporary file
   and renamed into the inbox, and an inbox file that does not parse yet is
   retried for 5 seconds instead of deleted. Test:

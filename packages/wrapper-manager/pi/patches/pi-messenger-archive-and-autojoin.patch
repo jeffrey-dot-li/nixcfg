@@ -1,15 +1,61 @@
-diff -ru a/index.ts b/index.ts
+diff -ruN a/index.ts b/index.ts
 --- a/index.ts	1985-10-26 04:15:00.000000000 -0400
-+++ b/index.ts	2026-12-04 11:23:03.118151692 -0500
-@@ -47,6 +47,7 @@
++++ b/index.ts	2026-12-04 12:26:37.716580734 -0500
+@@ -47,8 +47,10 @@
    generateAutoStatus,
    computeStatus,
    agentHasTask,
 +  agentNameFromSessionName,
  } from "./lib.ts";
  import * as store from "./store.ts";
++import { renderIncomingMessage, renderMessengerCall, renderMessengerResult } from "./render.ts";
  import * as handlers from "./handlers.ts";
-@@ -827,6 +828,23 @@
+ import { MessengerOverlay, type OverlayCallbacks } from "./overlay.ts";
+ import { MessengerConfigOverlay } from "./config-overlay.ts";
+@@ -386,6 +388,13 @@
+   pi.registerTool({
+     name: "pi_messenger",
+     label: "Pi Messenger",
++    // One line per call (render.ts); pi-cc-extensions leaves it alone via excludeRenderers.
++    renderCall(args, theme, context) {
++      return renderMessengerCall(args as Record<string, unknown>, theme, Boolean(context?.expanded));
++    },
++    renderResult(result, options, theme, context) {
++      return renderMessengerResult(result, options, theme, Boolean(context?.isError));
++    },
+     description: `Multi-agent coordination and task orchestration.
+ 
+ Usage (action-based API - preferred):
+@@ -617,26 +626,8 @@
+       timestamp: "",
+     });
+ 
+-    return {
+-      render(width: number): string[] {
+-        const safeFrom = stripAnsiCodes(details.from);
+-        const safeText = stripAnsiCodes(details.text);
+-
+-        const header = theme.fg("accent", `From ${safeFrom}`);
+-        const time = details.timestamp ? theme.fg("dim", ` (${formatRelativeTime(details.timestamp)})`) : "";
+-
+-        const result: string[] = [];
+-        result.push(truncateToWidth(header + time, width));
+-        result.push("");
+-
+-        for (const line of safeText.split("\n")) {
+-          result.push(truncateToWidth(line, width));
+-        }
+-
+-        return result;
+-      },
+-      invalidate() {}
+-    };
++    // Styled like a user prompt, so it is clear a message from outside started the turn.
++    return renderIncomingMessage(details, state.agentName, theme);
+   });
+ 
+   // ===========================================================================
+@@ -827,6 +818,23 @@
    // Event Handlers
    // ===========================================================================
  
@@ -33,7 +79,7 @@ diff -ru a/index.ts b/index.ts
    pi.on("session_start", async (_event, ctx) => {
      captureStatusContext(ctx);
      state.cwd = ctx.cwd;
-@@ -849,8 +867,11 @@
+@@ -849,8 +857,11 @@
      state.isHuman = ctx.hasUI;
      try { fs.rmSync(join(homedir(), ".pi/agent/messenger/feed.jsonl"), { force: true }); } catch {}
  
@@ -47,9 +93,9 @@ diff -ru a/index.ts b/index.ts
  
      if (!shouldAutoRegister) {
        maybeAutoOpenCrewOverlay(ctx);
-diff -ru a/lib.ts b/lib.ts
+diff -ruN a/lib.ts b/lib.ts
 --- a/lib.ts	1985-10-26 04:15:00.000000000 -0400
-+++ b/lib.ts	2026-12-04 11:22:37.125085526 -0500
++++ b/lib.ts	2026-12-04 12:26:11.240847305 -0500
 @@ -339,6 +339,19 @@
    }
  }
@@ -70,9 +116,119 @@ diff -ru a/lib.ts b/lib.ts
  export function isValidAgentName(name: string): boolean {
    if (!name || name.length > 50) return false;
    return /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(name);
-diff -ru a/store.ts b/store.ts
+diff -ruN a/render.ts b/render.ts
+--- a/render.ts	1969-12-31 19:00:00.000000000 -0500
++++ b/render.ts	2026-12-04 12:26:27.247420089 -0500
+@@ -0,0 +1,106 @@
++/**
++ * Transcript rendering for the message board (added by nixcfg's patch).
++ *
++ * Incoming messages look like a user prompt (the user-message background, a
++ * "✉ Sender → you" header, Markdown body), so it is clear the turn was started
++ * by a message from outside. Each pi_messenger tool call is one line, with the
++ * full message or result on expand.
++ */
++import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
++import { Box, Markdown, Spacer, Text, type Component } from "@earendil-works/pi-tui";
++import { formatRelativeTime, stripAnsiCodes, type AgentMailMessage } from "./lib.ts";
++
++type Theme = {
++  fg(color: string, text: string): string;
++  bg(color: string, text: string): string;
++  bold(text: string): string;
++};
++
++const PREVIEW_CHARS = 100;
++
++export function renderIncomingMessage(msg: AgentMailMessage, myName: string, theme: Theme): Component {
++  const from = stripAnsiCodes(msg.from);
++  const to = msg.to === myName ? "you" : stripAnsiCodes(msg.to);
++  const time = msg.timestamp ? ` · ${formatRelativeTime(msg.timestamp)}` : "";
++  const reply = msg.replyTo ? ` · reply to ${msg.replyTo.slice(0, 8)}` : "";
++  const box = new Box(1, 1, (text) => theme.bg("userMessageBg", text));
++  box.addChild(new Text(`${theme.fg("accent", `✉ ${theme.bold(from)}`)}${theme.fg("dim", ` → ${to}${time}${reply}`)}`, 0, 0));
++  box.addChild(new Spacer(1));
++  box.addChild(new Markdown(stripAnsiCodes(msg.text), 0, 0, getMarkdownTheme()));
++  return box;
++}
++
++type Args = Record<string, unknown>;
++
++function str(value: unknown): string {
++  if (Array.isArray(value)) return value.map(String).join(", ");
++  return typeof value === "string" ? value : value === undefined || value === null ? "" : String(value);
++}
++
++function firstLine(text: string): string {
++  const flat = text.replace(/\s+/g, " ").trim();
++  return flat.length > PREVIEW_CHARS ? `${flat.slice(0, PREVIEW_CHARS - 1)}…` : flat;
++}
++
++/** One line per call: an icon, the action and its main argument. */
++export function messengerCallLine(args: Args, theme: Theme): string {
++  const action = str(args.action) || "status";
++  const title = (icon: string, label: string) => theme.fg("toolTitle", `${icon} ${label}`);
++  const dim = (text: string) => (text ? ` ${theme.fg("dim", text)}` : "");
++  switch (action) {
++    case "send": {
++      const to = str(args.to) || (args.broadcast ? "all" : "?");
++      return `${title("✉", `→ ${to}`)}${theme.fg("dim", ":")} ${firstLine(str(args.message))}`;
++    }
++    case "reserve":
++      return `${title("⚑", "reserve")}${dim(str(args.paths))}${args.reason ? dim(`(${str(args.reason)})`) : ""}`;
++    case "release":
++      return `${title("⚐", "release")}${dim(str(args.paths) || "all")}`;
++    case "join":
++      return title("→", "join board");
++    case "leave":
++      return title("←", "leave board");
++    case "list":
++      return title("☰", "list agents");
++    case "feed":
++      return `${title("☰", "feed")}${dim(args.limit ? `last ${str(args.limit)}` : "")}`;
++    case "status":
++      return title("●", "status");
++    case "whois":
++      return `${title("?", "whois")}${dim(str(args.name))}`;
++    case "set_status":
++      return `${title("●", "set status")}${dim(firstLine(str(args.message)))}`;
++    case "rename":
++      return `${title("✎", "rename")}${dim(str(args.name))}`;
++    default: {
++      const target = str(args.id ?? args.target ?? args.prd ?? args.prompt ?? args.title ?? args.name);
++      return `${title("▸", action)}${dim(firstLine(target))}`;
++    }
++  }
++}
++
++export function renderMessengerCall(args: Args, theme: Theme, expanded: boolean): Component {
++  let text = messengerCallLine(args, theme);
++  // Expanded, a send shows its whole message under the one-line summary.
++  if (expanded && str(args.action) === "send" && str(args.message).length > 0) {
++    text += `\n${str(args.message).split("\n").map((line) => `  ${line}`).join("\n")}`;
++  }
++  return new Text(text, 0, 0);
++}
++
++type Result = { content?: Array<{ type: string; text?: string }> };
++
++/** Nothing on success (the call line says it all), the first line of an error, everything on expand. */
++export function renderMessengerResult(
++  result: Result,
++  options: { expanded: boolean; isPartial: boolean },
++  theme: Theme,
++  isError: boolean,
++): Component {
++  const text = (result.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n").trim();
++  if (options.isPartial || !text) return new Text("", 0, 0);
++  const failed = isError || /^error\b/i.test(text);
++  if (options.expanded) return new Text(theme.fg(failed ? "error" : "dim", text), 0, 0);
++  if (failed) return new Text(theme.fg("error", `  ↳ ${firstLine(text)}`), 0, 0);
++  return new Text("", 0, 0);
++}
+diff -ruN a/store.ts b/store.ts
 --- a/store.ts	1985-10-26 04:15:00.000000000 -0400
-+++ b/store.ts	2026-12-04 11:23:03.118824030 -0500
++++ b/store.ts	2026-12-04 12:26:11.241286892 -0500
 @@ -24,6 +24,7 @@
    isProcessAlive,
    normalizeAgentMailMessage,

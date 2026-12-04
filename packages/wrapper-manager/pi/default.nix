@@ -572,7 +572,8 @@
     # pi-cc-extensions >= 1.0 reads pi-cc-extensions.json; it migrates a legacy
     # claude-code-style.json once and then ignores it, so manage the new file
     # (taking the legacy one as input the first time) and drop the legacy copy.
-    # excludeRenderers gains "bash"; the footer keys in managedCcFooter are reset
+    # excludeRenderers gains "bash" and "pi_messenger" (the patched messenger draws
+    # its own one-line tool calls); the footer keys in managedCcFooter are reset
     # on every launch (see the note above managedCcFooter). Everything else,
     # including choices saved from its config panel, is kept.
     ccext="$config_dir/pi-cc-extensions.json"
@@ -594,7 +595,7 @@
           ((.excludeRenderers // [])
             | if type == "array" then . else [] end
             | map(select(type == "string")))
-          + ["bash"]
+          + ["bash", "pi_messenger"]
           | unique
         )
       | . * $footer
