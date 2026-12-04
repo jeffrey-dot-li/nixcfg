@@ -146,7 +146,7 @@
   # none of its own.
   piAskPermission =
     pkgs.runCommand "pi-ask-permission-3.0.0" {
-      nativeBuildInputs = [pkgs.gnutar pkgs.gzip];
+      nativeBuildInputs = [pkgs.gnutar pkgs.gzip pkgs.patch];
     } ''
       mkdir -p "$out/node_modules/shell-quote"
       tar -xzf ${pkgs.fetchurl {
@@ -162,6 +162,9 @@
       # time spent deciding instead.
       chmod -R u+w "$out"
       substituteInPlace "$out/src/index.ts" --replace-fail "registerBashTimer(pi);" ""
+      # Its approval dialog reports Pi as blocked on a permission (OSC 7501 program
+      # status), so Rex shows an approval apart from a finished turn.
+      patch -d "$out" -p1 < ${./patches/pi-ask-permission-program-status.patch}
     '';
 
   # Agent message board: presence, DMs and @all, file reservations and the
@@ -300,6 +303,9 @@
       pname = "rpiv-ask-user-question";
       workspace = "rpiv-ask-user-question";
       version = "2.15.0";
+      # The questionnaire reports Pi as blocked on a question (OSC 7501 program
+      # status), so Rex shows a waiting question apart from a finished turn.
+      patches = [./patches/rpiv-ask-user-question-program-status.patch];
       rev = "ce6d3530410812ca504ec294995581a52170f9e1";
       hash = "sha256-L+c/p6yhTDznxszJ8kkAxxGEWfizf5rFbXmiIGClWKg=";
       npmDepsHash = "sha256-Lr0OmixTQ6C/09MwipnWeGdX6f45oKaXRrwgE8V8nRs=";

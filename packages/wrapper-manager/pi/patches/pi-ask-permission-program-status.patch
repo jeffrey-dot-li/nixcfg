@@ -1,0 +1,41 @@
+diff -ru a/src/pi/events.ts b/src/pi/events.ts
+--- a/src/pi/events.ts	2026-12-04 15:33:35.930104469 -0500
++++ b/src/pi/events.ts	2026-12-04 15:33:36.062531335 -0500
+@@ -228,6 +228,9 @@
+ 						requestRender: () => tui.requestRender(),
+ 						complete: done,
+ 					}),
++				// Report Pi as blocked on an approval (OSC 7501), so terminals such as Rex show it
++				// apart from a finished turn.
++				{ blocked: { kind: "permission", message: `Allow ${toolName}?` } },
+ 			);
+ 			if (answer) return answer;
+ 		} catch {
+diff -ru a/src/ui/selector.ts b/src/ui/selector.ts
+--- a/src/ui/selector.ts	2026-12-04 15:33:35.939497879 -0500
++++ b/src/ui/selector.ts	2026-12-04 15:33:36.063008330 -0500
+@@ -11,7 +11,7 @@
+ 	target: CallDescriptor,
+ ): Promise<DialogAnswer> {
+ 	const labels = FALLBACK_CHOICES.map((option) => `${option.key}. ${option.label}`);
+-	const choice = await ctx.ui.select(`Allow ${toolName}?\n${target.summary}`, labels);
++	const choice = await ctx.ui.select(`Allow ${toolName}?\n${target.summary}`, labels, { blockedKind: "permission" });
+ 	const option = choice ? FALLBACK_CHOICES[labels.indexOf(choice)] : undefined;
+ 	if (!option) return { decision: "deny" };
+ 
+@@ -21,13 +21,13 @@
+ 		if (target.levels.length === 1) {
+ 			remember = target.levels[0];
+ 		} else {
+-			const level = await ctx.ui.select("Always yes for...", target.levels);
++			const level = await ctx.ui.select("Always yes for...", target.levels, { blockedKind: "permission" });
+ 			if (!level) return { decision: "deny" };
+ 			remember = level;
+ 		}
+ 
+ 		const scopeLabels = SCOPES.map((candidate) => SCOPE_LABEL[candidate]);
+-		const picked = await ctx.ui.select("Remember for...", scopeLabels);
++		const picked = await ctx.ui.select("Remember for...", scopeLabels, { blockedKind: "permission" });
+ 		if (!picked) return { decision: "deny" };
+ 		scope = SCOPES[scopeLabels.indexOf(picked)];
+ 	}

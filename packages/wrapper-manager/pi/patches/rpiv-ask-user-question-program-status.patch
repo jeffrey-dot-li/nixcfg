@@ -1,0 +1,30 @@
+--- a/ask-user-question.ts	2026-12-04 15:33:11.068323121 -0500
++++ b/ask-user-question.ts	2026-12-04 15:33:11.212773080 -0500
+@@ -308,12 +308,18 @@
+ 	// may emit `setHidden` only when it was actually registered; otherwise collapse falls
+ 	// back to the visible one-line row.
+ 	const canReopenWhileHidden = removeOverlayInputListener !== undefined;
++	// Report Pi as blocked on a question (OSC 7501 program status), so terminals such as
++	// Rex show a waiting questionnaire differently from a finished turn.
++	const firstQuestion = String(config.typed.questions[0]?.question ?? "Question").replace(/\s+/g, " ").trim().slice(0, 160);
++	const more = config.typed.questions.length > 1 ? ` (+${config.typed.questions.length - 1} more)` : "";
++	const blocked = { kind: "question" as const, message: `${firstQuestion}${more}` };
+ 	try {
+ 		return await ctx.ui.custom<QuestionnaireResult>(
+ 			makeSessionFactory({ ...config, canReopenWhileHidden, sessionRef }),
+ 			presentation.overlay
+ 				? {
+ 						overlay: true,
++						blocked,
+ 						overlayOptions: {
+ 							anchor: "bottom-center",
+ 							width: "100%",
+@@ -325,7 +331,7 @@
+ 							sessionRef.current?.setOverlayHandle(handle);
+ 						},
+ 					}
+-				: { overlay: false },
++				: { overlay: false, blocked },
+ 		);
+ 	} finally {
+ 		removeOverlayInputListener?.();
