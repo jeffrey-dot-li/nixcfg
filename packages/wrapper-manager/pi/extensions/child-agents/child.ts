@@ -21,6 +21,8 @@ import * as path from "node:path";
 /** A parent whose process is gone this long (a real quit, not a reload) stops its children. */
 export const PARENT_GONE_MS = 5 * 60_000;
 const HEARTBEAT_MS = 5_000;
+/** Start reading the inbox anyway if resources_discover has not fired by then. */
+const START_FALLBACK_MS = 15_000;
 
 const CHILD_NOTE = (name: string) => `## Running as a child agent
 
@@ -155,14 +157,25 @@ export function childAgent(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.en
 	const note = meta?.instructions ? `${CHILD_NOTE(name)}\n\n### Instructions from the parent\n\n${meta.instructions}` : CHILD_NOTE(name);
 	pi.on("before_agent_start", async (event) => ({ systemPrompt: `${event.systemPrompt}\n\n${note}` }));
 
+	// Read the inbox (the task is waiting there) only once startup has finished:
+	// resources_discover fires after every extension's session_start. A task sent
+	// earlier reached the model before pi-ask-permission had loaded its config, so
+	// the first tool calls were gated by its defaults (manual mode) and asked the user.
+	const startReading = () => {
+		stopWatching?.();
+		stopWatching = watchInbox<ToChild>(path.join(dir, "inbox"), handle);
+	};
+	pi.on("resources_discover", async () => {
+		startReading();
+		return {};
+	});
+
 	pi.on("session_start", async (_event, ctx) => {
 		ctxRef = ctx;
 		setState(ctx.isIdle() ? "idle" : "busy");
 		stopWatching?.();
-		// Start reading the inbox (the task is waiting there) once startup has finished.
-		const startTimer = setTimeout(() => {
-			stopWatching = watchInbox<ToChild>(path.join(dir, "inbox"), handle);
-		}, 500);
+		// Fallback if resources_discover never comes.
+		const startTimer = setTimeout(startReading, START_FALLBACK_MS);
 		stopWatching = () => clearTimeout(startTimer);
 		if (heartbeat) clearInterval(heartbeat);
 		heartbeat = setInterval(() => {
