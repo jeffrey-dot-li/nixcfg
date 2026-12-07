@@ -140,6 +140,10 @@
       # meta.json in the same millisecond crashed Pi with EEXIST (an unhandled
       # rejection). Timer-driven flushes and status updates catch their errors.
       patch -d "$out" -p1 < ${./patches/pi-background-task-unique-temp.patch}
+      # A session lists only the tasks its branch refers to (plus its own), not
+      # every task of every earlier Pi in the project, which made startup and
+      # each task change take seconds in a project with thousands of old tasks.
+      patch -d "$out" -p1 < ${./patches/pi-background-task-branch-list.patch}
       cp ${./background-task/reminders.js} "$out/dist/reminders.js"
       substituteInPlace "$out/dist/tmux.js" \
         --replace-fail '"@node@"' '"${pkgs.nodejs}/bin/node"'

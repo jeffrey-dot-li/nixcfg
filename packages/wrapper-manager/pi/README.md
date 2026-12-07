@@ -74,6 +74,19 @@ Background tasks start from the terminal Pi was launched in:
   update catch their errors. Test:
   `node tests/background-task-temp.mjs <pi-background-task path>` (fails with
   `EEXIST` without the patch).
+- **Slow startup in busy projects.** Task records are kept per project, one
+  directory per Pi process, and nothing removes them, so a project collects
+  every task every earlier Pi ran (ARRIS had 4,673 in 330 directories). Each
+  `list("session")` (three at startup, one per task change) read all of them,
+  looking each up by scanning every directory again, then kept the few on the
+  current session branch: 3.5 s of blocking file checks alone.
+  `patches/pi-background-task-branch-list.patch` looks up only the task ids the
+  branch refers to (from its `task_start` and backgrounded `bash` results) plus
+  the ones this process started, and reads each found task without searching
+  again. History stays on disk, so `/bg-tasks all` still lists it; records from
+  before branch metadata that the branch does not name are no longer shown.
+  Test: `node tests/background-task-list.mjs <pi-background-task path>` (about
+  20 ms for a 4,003-task project).
 
 Tasks also see `PATH` as of the moment they start, not as of Pi's launch, so a
 later `cd`/`direnv` change in the launching terminal does not apply to a running

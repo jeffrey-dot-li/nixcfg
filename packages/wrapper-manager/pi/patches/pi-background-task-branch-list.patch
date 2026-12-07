@@ -1,0 +1,67 @@
+diff -ru a/dist/persistence.js b/dist/persistence.js
+--- a/dist/persistence.js	2026-12-07 13:44:30.640560228 -0500
++++ b/dist/persistence.js	2026-12-07 13:44:31.071283485 -0500
+@@ -74,6 +74,9 @@
+         await writeFile(paths.gate, "start\n", { mode: 0o600, flag: "wx" });
+     }
+     async findTask(taskId) {
++        const own = this.paths(this.instanceId, taskId);
++        if (existsSync(own.meta))
++            return { instanceId: this.instanceId, paths: own };
+         for (const instanceId of await listDirectories(this.instancesRoot)) {
+             const paths = this.paths(instanceId, taskId);
+             if (existsSync(paths.meta))
+diff -ru a/dist/registry.js b/dist/registry.js
+--- a/dist/registry.js	2026-12-07 13:44:30.622588876 -0500
++++ b/dist/registry.js	2026-12-07 13:50:10.129688327 -0500
+@@ -121,6 +121,10 @@
+         const ref = await this.store.findTask(taskId);
+         if (!ref)
+             throw new Error(`Task not found: ${taskId}`);
++        return this.getRef({ ...ref, taskId });
++    }
++    async getRef(ref) {
++        const taskId = ref.taskId;
+         const meta = await this.store.readMeta(ref.paths);
+         if (!meta)
+             throw new Error(`Task metadata is missing: ${taskId}`);
+@@ -181,14 +185,33 @@
+         };
+     }
+     async list(scope = "session") {
+-        const refs = scope === "instance"
+-            ? (await this.store.listOwnTaskIds()).map((taskId) => ({ taskId }))
+-            : await this.store.listAllTaskRefs();
+-        const summaries = await Promise.all(refs.map(async ({ taskId }) => {
+-            const task = await this.get(taskId).catch(() => undefined);
++        let refs;
++        if (scope === "instance") {
++            refs = (await this.store.listOwnTaskIds()).map((taskId) => ({ taskId, instanceId: this.instanceId, paths: this.store.ownPaths(taskId) }));
++        }
++        else if (scope === "session" && this.visibleTaskIds) {
++            // Only the tasks this session branch refers to, plus the ones this process
++            // started: reading the project's whole history (every task of every earlier
++            // Pi) made startup and each task change take seconds in a busy project.
++            // Records from before branch metadata that the branch does not name are skipped.
++            const ids = new Set([...this.visibleTaskIds(), ...this.locallyStartedTaskIds]);
++            refs = (await Promise.all([...ids].map(async (taskId) => {
++                const ref = await this.store.findTask(taskId).catch(() => undefined);
++                return ref ? { ...ref, taskId } : undefined;
++            }))).filter((ref) => ref !== undefined);
++            const summaries = await Promise.all(refs.map((ref) => this.getRef(ref).catch(() => undefined)));
++            return summaries
++                .filter((task) => task !== undefined)
++                .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
++        }
++        else {
++            refs = await this.store.listAllTaskRefs();
++        }
++        const summaries = await Promise.all(refs.map(async (ref) => {
++            const task = await this.getRef(ref).catch(() => undefined);
+             if (!task || scope !== "session")
+                 return task;
+-            const meta = await this.store.readMeta((await this.store.findTask(task.taskId)).paths);
++            const meta = await this.store.readMeta(ref.paths);
+             if (meta?.visibilityScope === "session-tree" && this.visibleTaskIds) {
+                 return this.isVisibleInCurrentBranch(task.taskId) ? task : undefined;
+             }
