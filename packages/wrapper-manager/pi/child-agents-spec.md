@@ -113,8 +113,9 @@ break delivery.
 - pi-subagents: the package, `subagents.*` settings, its patches (including
   Rex's five and the check-in throttle), fleet TUI, workflows, chains, missions,
   watchdog, acceptance gates, check-ins and foreground runs.
-- Agent profiles: `agents/*.md` (`delegate`, `worker`, `scout`, `oracle`,
-  `reviewer`, `researcher`, `evidence-auditor`, `monitor`, `pr-shepherd`).
+- Agent profiles: `agents/*.md` and the `subagents.agentOverrides` model tiers.
+  The three local profiles (`pr-manager`, `pr-shepherd`, `monitor`) became
+  skills under `skills/`, which a parent tells a child to load.
 - Child special cases in nixcfg: the plain-Bash branch in
   `expand-bash-command.ts`, the "Running as a subagent" note in
   `load-universal-agents.ts`, and the `PI_SUBAGENT_CHILD` checks (replaced by
@@ -127,7 +128,7 @@ break delivery.
 2. Live tests: a Rex-tab child and a headless child that start a background
    task, idle, get the notice, reply interim and final; parent reload while a
    child runs; parent quit stops children.
-3. Remove pi-subagents and the items above.
+3. Remove pi-subagents and the items above (done).
 
 ## Open questions
 

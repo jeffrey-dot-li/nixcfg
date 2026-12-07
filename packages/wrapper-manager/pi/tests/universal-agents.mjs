@@ -9,8 +9,8 @@ const source = process.argv[2]
   ? resolve(process.argv[2])
   : dirname(dirname(fileURLToPath(import.meta.url)));
 const temp = mkdtempSync(join(tmpdir(), "pi-universal-agents-test-"));
-// The test itself may run inside Rex or a subagent; start from neither.
-for (const name of ["REX_BLOCK", "PI_SUBAGENT_CHILD", "PI_SUBAGENTS_HERDR_BRIDGE"]) delete process.env[name];
+// The test itself may run inside Rex; start from outside it.
+delete process.env.REX_BLOCK;
 const cwd = process.cwd();
 try {
   const extensionDir = join(temp, "package", "extensions");
@@ -49,22 +49,10 @@ try {
   assert.ok(refreshed.systemPrompt.includes("Use the new rules."));
   assert.ok(!refreshed.systemPrompt.includes("Keep answers concise."));
 
-  // Background subagent runners get a note scoping the Bash limit and task rules.
-  assert.ok(!refreshed.systemPrompt.includes("Running as a subagent"), "no subagent note in the main session");
-  process.env.PI_SUBAGENT_CHILD = "1";
-  const child = await events.get("before_agent_start")({ systemPrompt: existing });
-  delete process.env.PI_SUBAGENT_CHILD;
-  process.env.PI_SUBAGENTS_HERDR_BRIDGE = "1";
-  const paneChild = await events.get("before_agent_start")({ systemPrompt: existing });
-  delete process.env.PI_SUBAGENTS_HERDR_BRIDGE;
-  assert.match(paneChild.systemPrompt, /Running as a subagent/, "pane-placed child gets the note");
   process.env.REX_BLOCK = "block:test";
   const inRex = await events.get("before_agent_start")({ systemPrompt: existing });
   delete process.env.REX_BLOCK;
   assert.equal(inRex.systemPrompt, refreshed.systemPrompt, "same prompt inside and outside Rex (prompt cache survives a terminal switch)");
-  assert.ok(child.systemPrompt.includes("Use the new rules."));
-  assert.match(child.systemPrompt, /Running as a subagent[\s\S]*Bash has no time limit/);
-  assert.ok(child.systemPrompt.endsWith(existing), "note goes before the existing prompt");
 
   const fallback = await instance().get("before_agent_start")({ systemPrompt: existing });
   assert.deepEqual(fallback, refreshed, "fallback before startup");

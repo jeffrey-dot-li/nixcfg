@@ -1,0 +1,53 @@
+diff -ru a/dist/index.js b/dist/index.js
+--- a/dist/index.js	2026-12-06 16:24:32.995904472 -0500
++++ b/dist/index.js	2026-12-06 16:24:33.115267473 -0500
+@@ -185,7 +185,7 @@
+                 ctx.ui.setStatus("pi-background-task", count ? `${count} bg task${count === 1 ? "" : "s"}` : undefined);
+             };
+             await updateStatus();
+-            registry.on("changed", () => void updateStatus());
++            registry.on("changed", () => void updateStatus().catch(() => undefined));
+         }
+     });
+     pi.on("session_compact", async () => {
+diff -ru a/dist/notifier.js b/dist/notifier.js
+--- a/dist/notifier.js	2026-12-06 16:24:32.974685020 -0500
++++ b/dist/notifier.js	2026-12-06 16:24:33.115095600 -0500
+@@ -6,7 +6,8 @@
+     disposed = false;
+     onCompletion = (task) => {
+         this.pending.set(task.taskId, task);
+-        this.timer ??= setTimeout(() => void this.flush(), 150);
++        // A failed flush must not become an unhandled rejection, which ends Pi.
++        this.timer ??= setTimeout(() => void this.flush().catch(() => undefined), 150);
+     };
+     constructor(pi, registry) {
+         this.pi = pi;
+diff -ru a/dist/persistence.js b/dist/persistence.js
+--- a/dist/persistence.js	2026-12-06 16:24:32.951573213 -0500
++++ b/dist/persistence.js	2026-12-06 16:24:33.114899602 -0500
+@@ -1,4 +1,4 @@
+-import { createHash } from "node:crypto";
++import { createHash, randomUUID } from "node:crypto";
+ import { existsSync, linkSync, unlinkSync } from "node:fs";
+ import { chmod, mkdir, open, readFile, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
+ import { homedir } from "node:os";
+@@ -106,14 +106,16 @@
+     }
+     async writeJson(path, value) {
+         await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+-        const temp = `${path}.${process.pid}.${Date.now()}.tmp`;
++        // Unique per write: two writes in the same millisecond must not share a temp file.
++        const temp = `${path}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`;
+         await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+         await rename(temp, path);
+         await chmod(path, 0o600).catch(() => undefined);
+     }
+     async writeJsonExclusive(path, value) {
+         await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+-        const temp = `${path}.${process.pid}.${Date.now()}.tmp`;
++        // Unique per write: two writes in the same millisecond must not share a temp file.
++        const temp = `${path}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`;
+         await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+         try {
+             linkSync(temp, path);

@@ -18,9 +18,8 @@ Node 24 using `node tests/google-duration.mjs <patched-adapter-store-path>`.
 
 The current Nix-managed Pi packages are:
 
-- local `pi-managed-resources` agents and extensions
+- local `pi-managed-resources` extensions and skills
 - `pi-background-task`
-- `pi-subagents`
 - `pi-web-access`
 - `pi-mcp-adapter` (with a managed `playwright` server, see below)
 - `pi-cc-extensions`
@@ -64,6 +63,17 @@ Background tasks start from the terminal Pi was launched in:
   start and puts it back in front once the profile has run. Entries the profile
   adds after Pi's own stay available. This works for fish, bash and zsh, and
   for paths containing spaces or quotes.
+- **Crash on `task_kill`.** Task files are written atomically through a temp
+  file named `<file>.<pid>.<ms>.tmp`, opened exclusively. Cancelling a task
+  updates its `meta.json` twice (from `terminate()` and from the completion
+  notifier); when both land in the same millisecond, the second open failed
+  with `EEXIST`, an unhandled rejection from the notifier's timer, and Bun ended
+  Pi. It needs a busy event loop to line the two up, which a project with
+  thousands of old tasks provides. `patches/pi-background-task-unique-temp.patch`
+  adds a random suffix to the temp name, and the timer-driven flush and status
+  update catch their errors. Test:
+  `node tests/background-task-temp.mjs <pi-background-task path>` (fails with
+  `EEXIST` without the patch).
 
 Tasks also see `PATH` as of the moment they start, not as of Pi's launch, so a
 later `cd`/`direnv` change in the launching terminal does not apply to a running
@@ -468,8 +478,8 @@ send budget at the default level is 100 instead of 10.
   and renamed into the inbox, and an inbox file that does not parse yet is
   retried for 5 seconds instead of deleted. Test:
   `node --experimental-strip-types tests/messenger-rename-wake.mjs <pi-messenger path>`.
-- **No auto-join for subagents** (`PI_SUBAGENT_CHILD`, Rex-tab children) **or
-  headless runs** (`pi -p`), which would crowd the roster with short-lived
+- **No auto-join for child agents** (`PI_AGENT_PARENT`) **or headless runs**
+  (`pi -p`), which would crowd the roster with short-lived
   peers. They can still join with `pi_messenger({ action: "join" })`.
 
 Limits: one machine (the board is files under `~/.pi/agent/messenger`), and no
@@ -477,8 +487,8 @@ mailbox for offline agents: a message to an agent that has left fails.
 
 ## Child agents
 
-`extensions/child-agents/` (design: `child-agents-spec.md`) replaces
-pi-subagents' model with a simpler one: a child agent is an ordinary Pi session
+`extensions/child-agents/` (design: `child-agents-spec.md`) replaced
+pi-subagents with a simpler model: a child agent is an ordinary Pi session
 that a parent session starts and controls. It has the same wrapper, extensions,
 AGENTS.md and tool rules (60-second Bash with background hand-off, background
 tasks); ending a turn leaves it idle, waiting for a background-task notice, a
@@ -495,7 +505,9 @@ message from its parent, or input typed in its tab.
   adapter connects lazily, so its servers never start), `agent` (no
   grandchildren) and `ask_user_question`. `spawn` takes `model`, `thinking`,
   `instructions` (appended to the child's system prompt) and `tools`
-  (`["+mcp__*"]` grants, `["-bash"]` removes, plain names replace the set).
+  (`["+mcp__*"]` grants, `["-bash"]` removes, plain names replace the set,
+  dropping background tasks and the rest; `reply_to_parent` is always kept).
+  The tool tells the model to omit `tools` unless the task needs a change.
 - **Where:** a Rex tab when a Rex server answers (the parent's Rex session if
   it runs in Rex, else a session `agents: <project>`), opened without focus and
   titled `name · busy|idle|done`; otherwise a detached tmux session
@@ -510,10 +522,10 @@ message from its parent, or input typed in its tab.
   at once).
 
 Tests: `node --experimental-strip-types tests/child-agents.mjs` (mailbox, tool
-arguments, names). pi-subagents is still installed during the transition;
-children exclude its `subagent` and `contact_supervisor` tools.
+arguments, names). Roles that used to be pi-subagents profiles are skills a
+child loads (see [Skills](#skills-pr-manager-pr-shepherd-monitor)).
 
-## Tool timing and Rex subagent tabs
+## Tool timing
 
 `extensions/tool-timing.ts` tells the model how long slow tool calls took. A
 call lasting 5 s or more ends its result with one line such as `[7.2s]`,
@@ -522,65 +534,6 @@ no tokens. Timing starts after earlier `tool_call` handlers (a permission check)
 and ends at `tool_result`. Calls made by another tool are left alone, since
 their results go to that tool. The footer is stored with the result, so replays
 and the prompt cache are unaffected. Test: `node tests/tool-timing.mjs`.
-
-`extensions/rex-subagent-tabs.ts` makes a Pi running in a Rex pane open its
-subagents as visible Pi tabs in the same Rex session. pi-subagents does that
-only for launches with `machine: "local"`, which fails outside Rex, so the
-extension adds it to each `subagent` call when it runs instead of pinning it per
-agent or describing it in the system prompt. The prompt stays identical in Rex
-and VS Code, so moving a session between them neither breaks subagents nor
-invalidates the prompt cache. Calls that name a machine, management calls,
-scripted workflows, external CLI agents and subagents themselves are left
-alone; `PI_REX_SUBAGENT_TABS=0` turns it off. Test:
-`node tests/rex-subagent-tabs.mjs`.
-
-pi-subagents is pinned to an unreleased `main` commit (`0.90.0-unstable-2026-11-28`)
-for one change: background runs started from an interactive session no longer
-stop at a 30-minute default deadline; the parent gets check-ins instead, backing
-off from 30 minutes (30, 60, 120, 240, 480, then every 4 hours, with
-`patches/pi-subagents-check-in-throttle.patch`; `control.checkInAfterMs` sets the
-first). Check-ins for runs that are no longer running, or more than 10 minutes
-old when the parent catches up, are dropped. Foreground runs and runs from `pi -p` or a child session keep
-the 30-minute default, and an explicit `timeoutMs` is still a hard deadline.
-Move back to a release tag once one includes it.
-
-Subagents must be named. pi-subagents (since 0.90) takes an optional `label`,
-2-4 words, on a single launch and on each `workflow: "parallel"` `args.tasks`
-item; it names the child's session, status and Fleet rows. Without one the
-child is named after a task excerpt. `extensions/subagent-labels.ts` refuses an
-unnamed single or parallel launch before anything starts, saying which items
-lack a label, so the model retries once with names. Management calls and
-workflow scripts are not checked: each script child already has a required
-`runs.run` key, and refusing one mid-script would fail the workflow.
-`patches/pi-subagents-rex-tab-title.patch` titles a Rex-placed child's tab with
-its session name and run-id suffix (`delegate: fix login retry · 89abcdef`)
-instead of `subagent-89abcdef`; the suffix keeps titles unique, which Rex
-cleanup after a failed `window new` relies on.
-`patches/pi-subagents-resume-placed-child.patch` makes a child placed on this
-machine resumable. Upstream refuses to resume a pane-placed child, because its
-Pi saved the transcript in its own sessions folder instead of the run's session
-file; with the patch the pane's Pi runs `pi --session <run's session file>`, so
-`resume` finds and restores it (in the background, or in a new tab with
-`machine: "local"`, which `rex-subagent-tabs.ts` adds to resume calls in Rex).
-`dismiss` on a finished placed child closes the tab it left open and keeps the
-run resumable; a resume closes a still-open tab first, so two Pis never write
-one transcript, and the revived child keeps its label. The shared instructions
-(`AGENTS.md`, "Subagents") tell agents to dismiss a child once its result is
-accepted and to resume it for related follow-ups. Offered upstream as
-nicobailon/pi-subagents#3411.
-`patches/pi-subagents-status-context-usage.patch` shows how full each child's
-context is in the status the parent reads (`ctx 84k/200k (42%) | 1.2M tok`, with
-the peak after a compaction), not only the tokens it spent (#3419).
-`patches/pi-subagents-child-slash.patch`
-adds `subagent({ action: "slash", id, message })`, which runs `/compact
-[instructions]`, `/model <provider/id>`, `/thinking <level>`, `/name <name>` or
-`/session` in a running child, as you type them in Pi: `/compact` waits for the
-child's current turn to end, compacts, and the child continues its task in the
-same run (#3418). The five pi-subagents patches are a sequence: each applies to
-the tree the previous ones leave, so regenerate them in order when the pin moves.
-`patches/pi-subagents-rex-session-from-block.patch` finds the Rex session from
-`REX_BLOCK`, since Rex sets `REX_BLOCK` but not `REX_SESSION`. Test:
-`node tests/subagent-labels.mjs`.
 
 The managed `clipboard-tools.ts` extension copies source text rather than the
 rendered screen. Fullscreen mouse selection copies rendered rows, so wrapped
@@ -622,9 +575,9 @@ works in a live Pi runtime. `/reload` is also insufficient when the change
 affects wrapper environment variables, executable lookup, startup hooks, or
 extension module state. The current parent process may retain stale state.
 
-This project authorizes a bounded Playbook-tier subagent for runtime validation
-when Pi tools, extensions, package wiring, or tool schemas change. After
-`nix build .#pi`, use one fresh-context `delegate` child as the test operator.
+This project authorizes one child agent for runtime validation when Pi tools,
+extensions, package wiring, or tool schemas change. After `nix build .#pi`,
+spawn one child (`agent spawn`, default model) as the test operator.
 The child must launch the newly built `./result/bin/pi` as a separate process,
 exercise exactly one named capability, and report the result to the parent. Use
 a disposable/no-session runtime where practical, and do not let the validation
@@ -648,87 +601,41 @@ fixes, and reruns the focused validation in another fresh Pi process. Keep this
 test to one child and one capability unless the operator explicitly requests a
 broader delegated test matrix.
 
-## Subagent model tiers
+## Skills: pr-manager, pr-shepherd, monitor
 
-The wrapper merges a managed `subagents.agentOverrides` block into writable
-`settings.json`. Unrelated subagent settings and per-role fields are preserved,
-while Nix owns the model and thinking fields listed below. Explicit per-run
-model arguments still take precedence; this configuration does not impose a
-`modelScope` restriction.
+`skills/` ships in `pi-managed-resources`, so every session (parents and
+children) lists these skills; a parent tells a child to load one in its task
+(`task: "Load the pr-shepherd skill and follow it. ..."`), and a session can be
+given one with `/skill:<name>`. They were pi-subagents profiles; the model and
+thinking a profile pinned are now chosen at spawn, as each skill says.
 
-| Class    | Roles                                                  | Model                                     | Thinking |
-| -------- | ------------------------------------------------------ | ----------------------------------------- | -------- |
-| Monitor  | `monitor`                                              | `agent-control-plane/gpt-6-luna`          | `low`    |
-| Playbook | `scout`                                                | `agent-control-plane/gpt-6-luna`          | `high`   |
-| Playbook | `delegate`                                             | `agent-control-plane/oss/deepseek-v4-1-flash-1017` | `high`   |
-| Working  | `worker`, `reviewer`, `researcher`, `evidence-auditor` | `agent-control-plane/gpt-6.1-sol`           | `medium` |
-| Highest  | `oracle`                                               | `agent-control-plane/gpt-6-astra` | `high`   |
-
-`oracle` uses Astra through ACP, which supports reasoning levels; the earlier
-`agent-gateway-dev` route returned 403 and had no reasoning support, so it ran with
-`thinking` disabled.
-
-The local `agents/monitor.md` definition observes exactly one already-running
-task and defaults to an asynchronous run. It has `read`, `grep`, `find`, `ls`,
-`bash`, and `contact_supervisor`, but no edit, write, web, MCP, or subagent
-tools. It treats the first consistent snapshot as the baseline, suppresses
-routine progress, reports the first
-unexpected condition to the parent without diagnosis or remediation, and
-otherwise reports only terminal completion. Its prompt also prohibits
-exposing credentials or environment-variable values.
-
-The monitor's read-only behavior is a prompt-enforced policy, not an operating
-system sandbox. The generic `bash` tool is retained so it can inspect tmux,
-processes, logs, health endpoints, resource state, and Git identity, but that
-tool is technically capable of mutation. Replace it with a narrow custom tool
-if capability-level read-only enforcement becomes necessary.
-
-The local `agents/pr-manager.md` definition takes pull requests from other
-agents, holds them in a "ready to review" list until the operator approves
-them, and gets approved ones merged through a single `pr-shepherd` run. It
-counts an approval given by the operator (in a session or on GitHub) or relayed
-by the PR's author agent; anything else it confirms with the operator. It
-routes non-minor review findings and real failures back to each PR's author
-agent, orders PRs that overlap or gate each other (for example a PR whose merge
-deploys prod), and tells authors and the operator about merges and de-queues.
-It does not review code and does not do the mechanical merge work. Its model
-(Claude Opus) comes from its own frontmatter.
-
-The local `agents/pr-shepherd.md` definition does the last mile for PRs the
-operator has already approved: keeping CI green, handling minor review threads,
-merging main in, arming and watching the merge queue. Its parent (usually
-`pr-manager`) gives it a set of PRs, each with its own rules. It arms a PR
-only after both review bots have completed on the head and no review threads
-are unresolved, disables auto-merge before pushing to an armed PR, and sends
-behaviour, design and security findings to its parent unresolved. Each wait is
-one blocking `gh pr checks --watch` or `gh run watch` of at most ten minutes. It
-re-queues at most twice, and only for flakes its parent catalogued, escalates
-missing approvals, unclassified failures, destructive steps and cluster
-access, and always ends with a final report. Its model (DeepSeek V4.1 Flash,
-`medium`) comes from its own frontmatter, not the overrides above. It runs
-asynchronously with no
-fixed deadline: pi-subagents (unreleased main, pinned for this) lets a
-background run from an interactive session keep going and gives the parent a
-check-in after 30 minutes and then at growing intervals (60, 120, 240 minutes …),
-so the parent decides when to stop it. An explicit
-`timeoutMs` on the launch is still a hard deadline. Its HTTPS fallback
-runs `GIT_CONFIG_GLOBAL=/dev/null git -c 'credential.helper=!gh auth
-git-credential' push https://...`: the global gitconfig rewrites every
-`https://github.com/` URL to SSH, and no `-c` option undoes that, so skipping
-the global config for that one command is the only way to reach GitHub over
-HTTPS; pushing does not use the commit identity.
-
-After rebuilding and starting a new Pi process, inspect the effective mapping
-with:
-
-```text
-/subagents-models
-/subagents-models monitor
-```
-
-The monitor does not launch or choose stronger agents. It reports anomalies
-through `contact_supervisor`; the parent retains escalation and publication
-authority.
+- **`pr-manager`** (a top-level session on Claude Opus): takes pull requests
+  from other agents, holds them in a "ready to review" list until the operator
+  approves them, and gets approved ones merged through one `pr-shepherd`
+  child. It counts an approval given by the operator (in a session or on
+  GitHub) or relayed by the PR's author agent; anything else it confirms with
+  the operator. It routes non-minor review findings and real failures back to
+  each PR's author agent, orders PRs that overlap or gate each other, and tells
+  authors and the operator about merges and de-queues. It does not review code
+  and does not do the mechanical merge work.
+- **`pr-shepherd`** (a child on DeepSeek V4.1 Flash, thinking `medium`): the
+  last mile for approved PRs: CI, minor review threads, merging main in,
+  arming and watching the merge queue. It arms only after both review bots
+  have completed on the head with no unresolved threads, disables auto-merge
+  before pushing to an armed PR, sends behaviour, design and security findings
+  to its parent unresolved, re-queues at most twice and only for catalogued
+  flakes, waits in background tasks of at most ten minutes, and always ends
+  with a final report (`reply_to_parent`, `final: true`). Its HTTPS fallback
+  runs `GIT_CONFIG_GLOBAL=/dev/null git -c 'credential.helper=!gh auth
+  git-credential' push https://...`: the global gitconfig rewrites every
+  `https://github.com/` URL to SSH, and no `-c` option undoes that.
+- **`monitor`** (a child on `gpt-6-luna`, thinking `low`): observes exactly one
+  already-running task, treats the first consistent snapshot as the baseline,
+  suppresses routine progress, and reports the first unexpected condition (or
+  terminal completion) to its parent without diagnosis or remediation. Its
+  read-only behaviour is a prompt-enforced policy, not a sandbox: it keeps
+  `bash` to inspect tmux, processes, logs and Git, and that tool can mutate.
+  Spawn it with `tools: ["-edit", "-write"]` to drop the file tools.
 
 ## MCP OAuth on headless SSH hosts
 

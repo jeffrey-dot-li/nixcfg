@@ -9,8 +9,6 @@ export const DEFAULT_EXCLUDED_TOOLS = [
 	"mcp__*",
 	"agent", // no grandchildren
 	"ask_user_question", // ask the parent instead
-	"subagent", // pi-subagents, while it is still installed
-	"contact_supervisor",
 ];
 
 /**

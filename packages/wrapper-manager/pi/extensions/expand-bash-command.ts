@@ -82,35 +82,9 @@ function previewCommand(command: string): string {
  * renders the complete command (including newlines) while the row is expanded.
  * It also caps foreground Bash at 60 seconds: an explicit timeout kills at that
  * time, and a call without one moves to a background task (bash-background.ts).
- *
- * Subagents are exempt. Background subagent runners (PI_SUBAGENT_CHILD=1) and
- * children placed in Rex or Herdr panes (PI_SUBAGENTS_HERDR_BRIDGE=1) load this
- * extension, but their tool allowlists exclude the task_* tools, so there
- * Bash runs like Pi's own: no cap, no hand-off, and an explicit timeout is
- * honored as given. (Foreground subagents never load ambient extensions and
- * already get Pi's plain Bash.)
  */
 export default function expandBashCommand(pi: ExtensionAPI) {
 	const bash = createBashTool(process.cwd());
-
-	// Background subagent runners set PI_SUBAGENT_CHILD; children pi-subagents places
-	// in a Rex or Herdr pane (machine: "local") are full Pi processes that get only
-	// its bridge variable.
-	if (process.env.PI_SUBAGENT_CHILD === "1" || process.env.PI_SUBAGENTS_HERDR_BRIDGE === "1") {
-		pi.registerTool({
-			...bash,
-			promptGuidelines: [
-				...(bash.promptGuidelines ?? []),
-				"Bash has no time limit here. Run long commands (builds, test suites) in the foreground and wait for them; pass a timeout only to bound a command that could hang.",
-				"Never launch background or detached processes through Bash: no trailing &, nohup, disown, setsid, ad-hoc tmux/screen sessions, or daemon/detach flags.",
-				"Tool calls in the same message run concurrently with no ordering guarantee. A bash call alongside write/edit may run before the file exists or changes. Run bash that depends on a write/edit in a later message, after that result returns.",
-			],
-			renderCall(args, theme, context) {
-				return renderBashCall(args, theme, context, explicitTimeout(args?.timeout) ? ` (timeout ${args.timeout}s)` : "");
-			},
-		});
-		return;
-	}
 
 	pi.registerTool({
 		...bash,

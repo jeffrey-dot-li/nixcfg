@@ -162,7 +162,7 @@ export function parentAgent(pi: ExtensionAPI, root: string): void {
 		description: `Start and control child agents: ordinary Pi sessions that work in parallel (in a Rex tab, or headless) and report back with reply_to_parent. A child starts on ${DEFAULT_MODEL} (thinking ${DEFAULT_THINKING}) with the normal tools minus the message board, MCP, nested agents and ask_user_question.
 
 Actions:
-- spawn: task (required), name, model ("provider/id"), thinking, tools (["+mcp__*"] grants, ["-bash"] removes, plain names replace the default set), cwd, instructions (appended to the child's system prompt). Returns its id.
+- spawn: task (required), name, model ("provider/id"), thinking, tools (usually omit; ["+mcp__*"] grants, ["-bash"] removes, plain names replace the whole default set), cwd, instructions (appended to the child's system prompt). Returns its id.
 - send: id, message, mode ("follow_up" default, or "steer"). An idle child starts a turn.
 - list: optional id. State, model, context, last reply.
 - compact: id, optional instructions.
@@ -173,6 +173,7 @@ Actions:
 			"Use agent spawn for work that can run in parallel or that you want kept out of your context. Give the child a self-contained task: it has not seen this conversation.",
 			"After spawning, continue independent work or end your turn. A child's replies (interim updates and its final result) arrive as messages that wake you; do not poll with agent list or sleep to wait.",
 			"Stop a child (agent stop) once its final result is in and you have no follow-up for it; a finished child otherwise stays idle.",
+			"Omit tools when spawning unless the task needs a change: the default set already has read, bash, edit, write, background tasks (task_*), web search and todo. To adjust it, use +name or -name entries; a list of plain names replaces the whole set and silently drops everything not named, such as background tasks.",
 		],
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("spawn"), Type.Literal("send"), Type.Literal("list"), Type.Literal("compact"), Type.Literal("configure"), Type.Literal("stop")]),
@@ -180,7 +181,12 @@ Actions:
 			name: Type.Optional(Type.String()),
 			model: Type.Optional(Type.String()),
 			thinking: Type.Optional(Type.String()),
-			tools: Type.Optional(Type.Array(Type.String())),
+			tools: Type.Optional(
+				Type.Array(Type.String(), {
+					description:
+						'Usually omit: the default set (read, bash, edit, write, task_* background tools, web search, todo) suits most tasks. Adjust with "+name" (grant, e.g. "+mcp__*") or "-name" (remove). Plain names replace the whole set and drop everything else, background tasks included; use them only when the child must be restricted.',
+				}),
+			),
 			cwd: Type.Optional(Type.String()),
 			instructions: Type.Optional(Type.String()),
 			id: Type.Optional(Type.String({ description: "Child id (or name)" })),

@@ -73,17 +73,19 @@ out of this file.
   that it succeeded. One-off status/log checks are appropriate for diagnosis
   or when the user asks for progress, but not as a polling loop.
 
-## Subagents
+## Child agents
 
-- Name every subagent launch with a short `label` (2-4 words); it names the
-  child's session, status row and tab.
-- When a child has finished and you have accepted its result, close it with
-  `subagent({ action: "dismiss", id })`. Its session is kept. Leave a child
-  whose result failed or is unclear open for the user to look at.
+- Name every child you spawn with `agent` with a short `name` (2-4 words); it
+  names the child's session and its tab.
+- When a child has sent its final result and you have accepted it, stop it with
+  `agent({ action: "stop", id })`. Its session is kept. Leave a child whose
+  result failed or is unclear running for the user to look at.
 - For a related follow-up, such as the same benchmark on another model or
-  another pass over the same files, resume that child with
-  `subagent({ action: "resume", id, message })` instead of launching a new
-  one: it already has the context. Launch a fresh child for unrelated work.
+  another pass over the same files, send it to that child with
+  `agent({ action: "send", id, message })` instead of spawning a new one: it
+  already has the context. Spawn a fresh child for unrelated work.
+- For a task with its own skill (such as `pr-shepherd` or `monitor`), tell the
+  child in its task to load that skill.
 
 ## Browser automation (Playwright MCP)
 

@@ -136,6 +136,10 @@
       patch -d "$out" -p1 < ${./patches/pi-background-task-reminders.patch}
       patch -d "$out" -p1 < ${./patches/pi-background-task-inherit-path.patch}
       patch -d "$out" -p1 < ${./patches/pi-background-task-adopt.patch}
+      # Unique temp names for atomic JSON writes: two writes of one task's
+      # meta.json in the same millisecond crashed Pi with EEXIST (an unhandled
+      # rejection). Timer-driven flushes and status updates catch their errors.
+      patch -d "$out" -p1 < ${./patches/pi-background-task-unique-temp.patch}
       cp ${./background-task/reminders.js} "$out/dist/reminders.js"
       substituteInPlace "$out/dist/tmux.js" \
         --replace-fail '"@node@"' '"${pkgs.nodejs}/bin/node"'
@@ -170,7 +174,7 @@
   # Agent message board: presence, DMs and @all, file reservations and the
   # /messenger chat overlay. Its repo has no lockfile and it has no runtime
   # dependencies, so it is unpacked from the npm tarball. The patch keeps every
-  # message in an append-only archive, stops subagents and headless runs from
+  # message in an append-only archive, stops child agents and headless runs from
   # auto-joining, and names each agent after its Pi session name.
   piMessenger =
     pkgs.runCommand "pi-messenger-0.15.2" {
@@ -186,7 +190,7 @@
     '';
 
   messengerDefaults = builtins.toJSON {
-    # Every interactive top-level Pi joins the board; subagents and `pi -p` do not.
+    # Every interactive top-level Pi joins the board; child agents and `pi -p` do not.
     autoRegister = true;
     # Crew planning would otherwise open its overlay over the session.
     autoOverlay = false;
@@ -196,15 +200,15 @@
     crew.messageBudgets.chatty = 100;
   };
 
-  managedResourcePackage = pkgs.runCommand "pi-managed-resources-1.0.15" {} ''
+  managedResourcePackage = pkgs.runCommand "pi-managed-resources-1.0.16" {} ''
     mkdir -p "$out"
-    cp -R ${./agents} "$out/agents"
+    cp -R ${./skills} "$out/skills"
     cp -R ${./extensions} "$out/extensions"
     cp ${./AGENTS.md} "$out/AGENTS.md"
     cat > "$out/package.json" <<'JSON'
     {
       "name": "pi-managed-resources",
-      "version": "1.0.15",
+      "version": "1.0.16",
       "pi": {
         "extensions": [
           "./extensions/load-universal-agents.ts",
@@ -216,14 +220,10 @@
           "./extensions/session-info-status.ts",
           "./extensions/undo-last-message.ts",
           "./extensions/clipboard-tools.ts",
-          "./extensions/rex-subagent-tabs.ts",
           "./extensions/tool-timing.ts",
-          "./extensions/subagent-labels.ts",
           "./extensions/child-agents/index.ts"
         ],
-        "subagents": {
-          "agents": ["./agents"]
-        }
+        "skills": ["./skills"]
       }
     }
     JSON
@@ -234,39 +234,6 @@
     piBackgroundTask
     piAskPermission
     piMessenger
-    (mkPiPackage {
-      pname = "pi-subagents";
-      # Unreleased main: background runs from an interactive session have no
-      # default deadline and check in with the parent (#3362; backed off by
-      # pi-subagents-check-in-throttle.patch).
-      version = "0.90.0-unstable-2026-11-28";
-      patches = [
-        ./patches/pi-subagents-rex-session-from-block.patch
-        # A placed child's Rex tab shows its session name (its launch label).
-        ./patches/pi-subagents-rex-tab-title.patch
-        # A child placed on this machine saves its transcript to the run's
-        # session file, so it can be resumed (in a new tab with machine
-        # "local"); dismiss closes a finished child's tab, keeping it resumable.
-        ./patches/pi-subagents-resume-placed-child.patch
-        # Status shows each child's current context (ctx 84k/200k (42%)), not
-        # only the tokens it spent, so the parent can tell when to compact.
-        ./patches/pi-subagents-status-context-usage.patch
-        # subagent({ action: "slash", id, message: "/compact ..." }) runs
-        # /compact, /model, /thinking, /name or /session in a running child;
-        # /compact waits for the child's turn to end, then it continues.
-        ./patches/pi-subagents-child-slash.patch
-        # Check-ins back off (30, 60, 120, 240, 480 min, then every 4 h) instead
-        # of every 30 min, and the parent drops those for runs that have stopped
-        # or that it reads from a stale backlog, so they stop costing it turns.
-        # control.checkInAfterMs sets the first one.
-        ./patches/pi-subagents-check-in-throttle.patch
-      ];
-      owner = "nicobailon";
-      repo = "pi-subagents";
-      rev = "bee7e4b9e30f787282a0a95d39ea52ba4464bc4c";
-      hash = "sha256-lnp40Egr2h2n9sL/as+QFcAz5Ss8TyKPNxhW4M86E9Y=";
-      npmDepsHash = "sha256-aQLXSWjQZuH4miBPq1yrEln1+cZsoLzVGhCHafUXzew=";
-    })
     (mkPiPackage {
       pname = "pi-web-access";
       version = "0.46.0";
@@ -322,44 +289,6 @@
   ];
 
   managedPackages = builtins.toJSON (map toString piPackages);
-  managedSubagents = builtins.toJSON {
-    agentOverrides = {
-      monitor = {
-        model = "agent-control-plane/gpt-6-luna";
-        thinking = "low";
-      };
-      scout = {
-        model = "agent-control-plane/gpt-6-luna";
-        thinking = "high";
-      };
-      delegate = {
-        model = "agent-control-plane/oss/deepseek-v4-1-flash-1017";
-        thinking = "high";
-      };
-      worker = {
-        model = "agent-control-plane/gpt-6.1-sol";
-        thinking = "medium";
-      };
-      reviewer = {
-        model = "agent-control-plane/gpt-6.1-sol";
-        thinking = "medium";
-      };
-      researcher = {
-        model = "agent-control-plane/gpt-6.1-sol";
-        thinking = "medium";
-      };
-      evidence-auditor = {
-        model = "agent-control-plane/gpt-6.1-sol";
-        thinking = "medium";
-      };
-      # ACP's Astra; the agent-gateway-dev route returns 403 and has no
-      # reasoning levels.
-      oracle = {
-        model = "agent-control-plane/gpt-6-astra";
-        thinking = "high";
-      };
-    };
-  };
   # Headless Chromium for agents to drive web pages themselves (navigate,
   # accessibility snapshots, clicks, console/network, screenshots).
   playwrightMcp = pkgs.callPackage ./playwright-mcp.nix {};
@@ -474,8 +403,7 @@
     fi
 
     ${pkgs.jq}/bin/jq \
-      --argjson managed '${managedPackages}' \
-      --argjson managedSubagents '${managedSubagents}' '
+      --argjson managed '${managedPackages}' '
       def source:
         if type == "string" then .
         elif type == "object" then (.source // "")
@@ -529,19 +457,13 @@
       # pi-footer was removed (pi-cc-extensions draws the footer); drop its config.
       | del(.footer)
       # Deliver everything queued in one model call instead of one per call, so
-      # a burst of subagent notices (sent as steering messages) costs one turn.
+      # a burst of child-agent and background-task notices (sent as steering
+      # messages) costs one turn.
       # Defaults only: a mode chosen in /settings is kept.
       | .steeringMode = (.steeringMode // "all")
       | .followUpMode = (.followUpMode // "all")
-      | .subagents = (
-          ((.subagents // {}) | if type == "object" then . else {} end)
-          * $managedSubagents
-          | .agentOverrides.scout = (
-              (.agentOverrides.scout // {})
-              | del(.model, .thinking)
-              | .disabled = true
-            )
-        )
+      # pi-subagents was removed (child agents replace it); drop its settings.
+      | del(.subagents)
     ' "$input" > "$tmp"
 
     rm -f "$tmp.input"
