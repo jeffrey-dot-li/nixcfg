@@ -152,6 +152,13 @@ export interface ChildMeta {
 	rexWindow?: string;
 	tmuxSession?: string;
 	startedAt: string;
+	/** The child's tool arguments (--tools / --exclude-tools), reused on resume. */
+	toolArgs?: string[];
+	/** Set when a stopped child was relaunched on its session (agent resume). */
+	resumedAt?: string;
+	/** The child's session, kept here when a resume clears its status. */
+	sessionFile?: string;
+	sessionId?: string;
 }
 
 export interface ChildStatus {
@@ -164,6 +171,8 @@ export interface ChildStatus {
 	contextTokens?: number;
 	contextPercent?: number;
 	sessionFile?: string;
+	/** The child's Pi session id (`pi --session <id>` reopens it). */
+	sessionId?: string;
 	lastReply?: string;
 	lastReplyAt?: string;
 	final?: boolean;
@@ -189,4 +198,4 @@ export type ToChild =
 
 export type ToParent =
 	| { kind: "reply"; childId: string; name: string; message: string; final: boolean; ts: string }
-	| { kind: "stopped"; childId: string; name: string; ts: string; reason: string };
+	| { kind: "stopped"; childId: string; name: string; ts: string; reason: string; sessionId?: string; sessionFile?: string };

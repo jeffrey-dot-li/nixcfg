@@ -508,8 +508,14 @@ tasks); ending a turn leaves it idle, waiting for a background-task notice, a
 message from its parent, or input typed in its tab.
 
 - **Parent:** the `agent` tool (`spawn`, `send`, `list`, `compact`,
-  `configure`, `stop`), `/agents` (pick a child: show its Rex tab, message,
-  compact, stop), and a footer count (`agents 2 · 1 busy · 1 done`).
+  `configure`, `stop`, `resume`), `/agents` (pick a child: show its Rex tab,
+  message, compact, stop; or resume a stopped one), and a footer count
+  (`agents 2 · 1 busy · 1 done`).
+- **Resume:** a stopped child keeps its session. The stop notice, `stop`,
+  `list` and `/agents` show its session id; `agent({ action: "resume", id,
+  message })` relaunches it as `pi --session <its file>` with the same id,
+  name, mailbox, model and tools (saved in `meta.json` at spawn), and delivers
+  `message` once it has started.
 - **Child:** `reply_to_parent({ message, final })`, the only way it reports.
   Each reply wakes the parent (styled like a prompt, `⇠ name update|final`);
   `final: true` marks the child done, and the parent then stops it.

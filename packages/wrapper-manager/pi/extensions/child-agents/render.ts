@@ -48,6 +48,8 @@ export function agentCallLine(args: Record<string, unknown>, theme: Theme): stri
 			return `${title("⚙", "configure")}${dim(`${who} ${[args.model, args.thinking].filter(Boolean).join(" ")}`.trim())}`;
 		case "stop":
 			return `${title("■", "stop")}${dim(who)}`;
+		case "resume":
+			return `${title("↻", `resume ${who}`.trim())}${args.message ? `${theme.fg("dim", ":")} ${oneLine(args.message)}` : ""}`;
 		default:
 			return title("▸", String(args.action ?? "agent"));
 	}
@@ -55,7 +57,7 @@ export function agentCallLine(args: Record<string, unknown>, theme: Theme): stri
 
 export function renderAgentCall(args: Record<string, unknown>, theme: Theme, expanded: boolean): Component {
 	let text = agentCallLine(args, theme);
-	const body = args.action === "spawn" ? args.task : args.action === "send" ? args.message : undefined;
+	const body = args.action === "spawn" ? args.task : args.action === "send" || args.action === "resume" ? args.message : undefined;
 	if (expanded && typeof body === "string" && body) text += `\n${body.split("\n").map((line) => `  ${line}`).join("\n")}`;
 	return new Text(text, 0, 0);
 }

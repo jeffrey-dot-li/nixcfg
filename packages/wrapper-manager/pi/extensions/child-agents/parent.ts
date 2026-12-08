@@ -26,6 +26,11 @@ const FOOTER_MS = 5_000;
 /** A child that has not written its status this long after launch never started as a child. */
 const START_TIMEOUT_MS = 45_000;
 
+/** When the child's current process was launched: its spawn, or its latest resume. */
+const launchedAt = (meta: ChildMeta) => meta.resumedAt ?? meta.startedAt;
+
+const resumeHint = (id: string) => `resume it with agent({ action: "resume", id: "${id}", message })`;
+
 interface Child {
 	meta: ChildMeta;
 	status?: ChildStatus;
@@ -57,7 +62,7 @@ export function parentAgent(pi: ExtensionAPI, root: string): void {
 			const meta = readJson<ChildMeta>(path.join(dirOf(), entry, "meta.json"));
 			if (!meta) continue;
 			const status = readJson<ChildStatus>(path.join(dirOf(), entry, "status.json"));
-			const live = status ? status.state !== "stopped" && isProcessAlive(status.pid) : Date.now() - Date.parse(meta.startedAt) < 60_000;
+			const live = status ? status.state !== "stopped" && isProcessAlive(status.pid) : Date.now() - Date.parse(launchedAt(meta)) < 60_000;
 			result.push({ meta, status, live });
 		}
 		return result.sort((a, b) => a.meta.startedAt.localeCompare(b.meta.startedAt));
@@ -76,7 +81,7 @@ export function parentAgent(pi: ExtensionAPI, root: string): void {
 		for (const child of children()) {
 			const { meta, status } = child;
 			if (status || reportedNoStart.has(meta.id) || stopping.has(meta.id)) continue;
-			const age = Date.now() - Date.parse(meta.startedAt);
+			const age = Date.now() - Date.parse(launchedAt(meta));
 			if (age < START_TIMEOUT_MS || age > 10 * START_TIMEOUT_MS) continue;
 			reportedNoStart.add(meta.id);
 			const where = meta.host === "rex" ? "its Rex tab" : `tmux session ${meta.tmuxSession}`;
@@ -123,7 +128,12 @@ export function parentAgent(pi: ExtensionAPI, root: string): void {
 			// A child that already sent its final result, or that this parent stopped, needs no wake-up.
 			const expected = stopping.has(message.childId) || Boolean(child?.status?.final);
 			pi.sendMessage(
-				{ customType: "agent_stopped", content: `Child agent ${message.name} (id ${message.childId}) stopped: ${message.reason}.`, display: true, details: message },
+				{
+					customType: "agent_stopped",
+					content: `Child agent ${message.name} (id ${message.childId}) stopped: ${message.reason}.${message.sessionId ? ` Its session ${message.sessionId} is kept; ${resumeHint(message.childId)}.` : ""}`,
+					display: true,
+					details: message,
+				},
 				{ triggerTurn: !expected, deliverAs: "steer" },
 			);
 		}
@@ -135,13 +145,57 @@ export function parentAgent(pi: ExtensionAPI, root: string): void {
 		if (!all.length) return "No child agents.";
 		return all
 			.map(({ meta, status, live }) => {
-				const state = live ? (status?.final && status.state === "idle" ? "done (final result sent)" : (status?.state ?? "starting")) : "stopped";
+				const sessionFile = status?.sessionFile ?? meta.sessionFile;
+				const state = live ? (status?.final && status.state === "idle" ? "done (final result sent)" : (status?.state ?? "starting")) : sessionFile ? "stopped (resumable)" : "stopped";
 				const context = status?.contextTokens ? `, context ${Math.round(status.contextTokens / 1000)}k${status.contextPercent ? ` (${status.contextPercent}%)` : ""}` : "";
 				const where = meta.host === "rex" ? "Rex tab" : `tmux ${meta.tmuxSession}`;
 				const reply = status?.lastReply ? `\n  last reply: ${status.lastReply}` : "";
-				return `- ${meta.name} (id ${meta.id}): ${state}; ${status?.model ?? meta.model} ${status?.thinking ?? meta.thinking}${context}; ${where}; started ${meta.startedAt}${reply}`;
+				const session = status?.sessionId ?? meta.sessionId;
+				return `- ${meta.name} (id ${meta.id}): ${state}; ${status?.model ?? meta.model} ${status?.thinking ?? meta.thinking}${context}; ${where}; started ${meta.startedAt}${meta.resumedAt ? `, resumed ${meta.resumedAt}` : ""}${session ? `; session ${session}` : ""}${reply}`;
 			})
 			.join("\n");
+	};
+
+	const launch = (meta: ChildMeta, sessionArgs: string[]) =>
+		launchChild({
+			childId: meta.id,
+			name: meta.name,
+			cwd: meta.cwd,
+			piArgs: [...sessionArgs, "--name", meta.name, "--model", meta.model, "--thinking", meta.thinking, ...(meta.toolArgs ?? childToolArgs(undefined))],
+			env: { PI_AGENTS_DIR: root, PI_AGENT_PARENT: sessionId!, PI_AGENT_ID: meta.id, PI_AGENT_NAME: meta.name },
+			rexSessionLabel: `agents: ${path.basename(ctxRef?.cwd ?? meta.cwd)}`,
+		});
+
+	/** Relaunch a stopped child on its saved session: same id, name, mailbox and tools. */
+	const resumeChild = async (child: Child, message: string | undefined) => {
+		const { meta, status } = child;
+		const sessionFile = status?.sessionFile ?? meta.sessionFile;
+		if (!sessionFile || !fs.existsSync(sessionFile)) throw new Error(`${meta.name} has no saved session to resume.`);
+		const dir = childDir(root, sessionId!, meta.id);
+		stopping.delete(meta.id);
+		reportedNoStart.delete(meta.id);
+		const resumed: ChildMeta = {
+			...meta,
+			model: status?.model ?? meta.model,
+			thinking: status?.thinking ?? meta.thinking,
+			sessionFile,
+			sessionId: status?.sessionId ?? meta.sessionId,
+			resumedAt: new Date().toISOString(),
+			host: "tmux",
+		};
+		delete resumed.rexSession;
+		delete resumed.rexWindow;
+		delete resumed.tmuxSession;
+		writeJsonAtomic(path.join(dir, "meta.json"), resumed);
+		// The old status describes the stopped process; the relaunched one writes its own.
+		fs.rmSync(path.join(dir, "status.json"), { force: true });
+		if (message?.trim()) post(path.join(dir, "inbox"), { kind: "follow_up", text: message } satisfies ToChild);
+		writeParentRecord();
+		const launched = await launch(resumed, ["--session", sessionFile]);
+		Object.assign(resumed, launched);
+		writeJsonAtomic(path.join(dir, "meta.json"), resumed);
+		updateFooter();
+		return { resumed, launched };
 	};
 
 	const stopChild = async (child: Child) => {
@@ -167,7 +221,8 @@ Actions:
 - list: optional id. State, model, context, last reply.
 - compact: id, optional instructions.
 - configure: id, model and/or thinking.
-- stop: id. Ends the child and closes its tab.`,
+- stop: id. Ends the child and closes its tab; its session is kept.
+- resume: id, optional message. Relaunches a stopped child on its saved session (same id, name, model and tools), so it continues where it left off; message is delivered once it has started.`,
 		promptSnippet: "Start child agents for parallel or delegated work; they report back with reply_to_parent",
 		promptGuidelines: [
 			"Use agent spawn for work that can run in parallel or that you want kept out of your context. Give the child a self-contained task: it has not seen this conversation.",
@@ -176,7 +231,7 @@ Actions:
 			"Omit tools when spawning unless the task needs a change: the default set already has read, bash, edit, write, background tasks (task_*), web search and todo. To adjust it, use +name or -name entries; a list of plain names replaces the whole set and silently drops everything not named, such as background tasks.",
 		],
 		parameters: Type.Object({
-			action: Type.Union([Type.Literal("spawn"), Type.Literal("send"), Type.Literal("list"), Type.Literal("compact"), Type.Literal("configure"), Type.Literal("stop")]),
+			action: Type.Union([Type.Literal("spawn"), Type.Literal("send"), Type.Literal("list"), Type.Literal("compact"), Type.Literal("configure"), Type.Literal("stop"), Type.Literal("resume")]),
 			task: Type.Optional(Type.String()),
 			name: Type.Optional(Type.String()),
 			model: Type.Optional(Type.String()),
@@ -220,18 +275,23 @@ Actions:
 					const cwd = params.cwd ? path.resolve(ctx.cwd, params.cwd) : ctx.cwd;
 					const dir = childDir(root, sessionId, id);
 					writeParentRecord();
-					const meta: ChildMeta = { id, name, parentSessionId: sessionId, cwd, model, thinking, task: params.task, host: "tmux", startedAt: new Date().toISOString(), ...(params.instructions ? { instructions: params.instructions } : {}) };
+					const meta: ChildMeta = {
+						id,
+						name,
+						parentSessionId: sessionId,
+						cwd,
+						model,
+						thinking,
+						task: params.task,
+						host: "tmux",
+						startedAt: new Date().toISOString(),
+						toolArgs: childToolArgs(params.tools),
+						...(params.instructions ? { instructions: params.instructions } : {}),
+					};
 					writeJsonAtomic(path.join(dir, "meta.json"), meta);
 					// The task waits in the inbox; the child reads it once it has started.
 					post(path.join(dir, "inbox"), { kind: "prompt", text: params.task } satisfies ToChild);
-					const launched = await launchChild({
-						childId: id,
-						name,
-						cwd,
-						piArgs: ["--name", name, "--model", model, "--thinking", thinking, ...childToolArgs(params.tools)],
-						env: { PI_AGENTS_DIR: root, PI_AGENT_PARENT: sessionId, PI_AGENT_ID: id, PI_AGENT_NAME: name },
-						rexSessionLabel: `agents: ${path.basename(ctx.cwd)}`,
-					});
+					const launched = await launch(meta, []);
 					Object.assign(meta, launched);
 					writeJsonAtomic(path.join(dir, "meta.json"), meta);
 					updateFooter();
@@ -241,7 +301,7 @@ Actions:
 				case "send": {
 					const child = target();
 					if (!params.message?.trim()) throw new Error("send needs a message");
-					if (!child.live) throw new Error(`${child.meta.name} has stopped.`);
+					if (!child.live) throw new Error(`${child.meta.name} has stopped; ${resumeHint(child.meta.id)}.`);
 					send(child, { kind: params.mode === "steer" ? "steer" : "follow_up", text: params.message });
 					return ok(`Sent to ${child.meta.name}.`);
 				}
@@ -262,7 +322,19 @@ Actions:
 					const child = target();
 					await stopChild(child);
 					updateFooter();
-					return ok(`Stopped ${child.meta.name}.`);
+					const after = readJson<ChildStatus>(path.join(childDir(root, sessionId, child.meta.id), "status.json"));
+					const session = after?.sessionId ?? child.status?.sessionId;
+					return ok(`Stopped ${child.meta.name} (id ${child.meta.id}).${session ? ` Its session ${session} is kept; ${resumeHint(child.meta.id)}.` : ""}`, { id: child.meta.id, sessionId: session });
+				}
+				case "resume": {
+					const child = target();
+					if (child.live) throw new Error(`${child.meta.name} is still running; message it with agent({ action: "send", id: "${child.meta.id}", message }).`);
+					const { resumed, launched } = await resumeChild(child, params.message);
+					const where = launched.host === "rex" ? "a Rex tab" : `headless tmux session ${launched.tmuxSession} (tmux attach -t ${launched.tmuxSession})`;
+					return ok(
+						`Resumed child agent ${resumed.name} (id ${resumed.id}) on its session ${resumed.sessionId ?? resumed.sessionFile} in ${where}.${params.message?.trim() ? " Your message is delivered once it has started." : " It is idle until you message it."}`,
+						{ id: resumed.id, name: resumed.name, sessionId: resumed.sessionId, ...launched },
+					);
 				}
 			}
 		},
@@ -271,7 +343,7 @@ Actions:
 	pi.registerMessageRenderer<ReplyDetails>("agent_reply", (message, _options, theme) => (message.details ? renderReply(message.details, theme) : undefined));
 
 	pi.registerCommand("agents", {
-		description: "List this session's child agents; show, message, compact or stop one",
+		description: "List this session's child agents; show, message, compact, stop or resume one",
 		handler: async (_args, ctx) => {
 			ctxRef = ctx;
 			sessionId ??= ctx.sessionManager.getSessionId();
@@ -285,9 +357,19 @@ Actions:
 			if (picked === undefined) return;
 			const child = all[labels.indexOf(picked)];
 			if (!child) return;
-			const actions = [child.meta.host === "rex" ? "Show tab" : `Headless: tmux attach -t ${child.meta.tmuxSession}`, "Send message", "Compact", "Stop"];
+			const actions = child.live
+				? [child.meta.host === "rex" ? "Show tab" : `Headless: tmux attach -t ${child.meta.tmuxSession}`, "Send message", "Compact", "Stop"]
+				: ["Resume", "Resume with a message"];
 			const action = await ctx.ui.select(child.meta.name, actions);
-			if (action === "Show tab") {
+			if (action === "Resume" || action === "Resume with a message") {
+				const text = action === "Resume" ? undefined : await ctx.ui.input(`Message to ${child.meta.name} once resumed`, "");
+				try {
+					const { resumed } = await resumeChild(child, text);
+					ctx.ui.notify(`Resumed ${resumed.name}`, "info");
+				} catch (error) {
+					ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+				}
+			} else if (action === "Show tab") {
 				if (!(await focusChild(child.meta))) ctx.ui.notify("Could not focus its Rex tab", "warning");
 			} else if (action === "Send message") {
 				const text = await ctx.ui.input(`Message to ${child.meta.name}`, "");

@@ -80,6 +80,10 @@ out of this file.
 - When a child has sent its final result and you have accepted it, stop it with
   `agent({ action: "stop", id })`. Its session is kept. Leave a child whose
   result failed or is unclear running for the user to look at.
+- A stopped child can be resumed on its saved session with
+  `agent({ action: "resume", id, message })`: same id, name, model and tools,
+  with its full context. Prefer that over a new child for follow-up work on
+  the same task.
 - For a related follow-up, such as the same benchmark on another model or
   another pass over the same files, send it to that child with
   `agent({ action: "send", id, message })` instead of spawning a new one: it

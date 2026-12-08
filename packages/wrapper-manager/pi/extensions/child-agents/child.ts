@@ -68,6 +68,7 @@ export function childAgent(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.en
 			contextTokens: usage?.tokens ?? undefined,
 			contextPercent: percent ?? undefined,
 			sessionFile: ctx?.sessionManager?.getSessionFile?.(),
+			sessionId: ctx?.sessionManager?.getSessionId?.(),
 			lastReply,
 			lastReplyAt,
 			final,
@@ -214,6 +215,14 @@ export function childAgent(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.en
 		if (event.reason !== "quit") return;
 		state = "stopped";
 		writeStatus();
-		toParent({ kind: "stopped", childId, name, ts: new Date().toISOString(), reason: "its session ended" });
+		toParent({
+			kind: "stopped",
+			childId,
+			name,
+			ts: new Date().toISOString(),
+			reason: "its session ended",
+			sessionId: ctxRef?.sessionManager?.getSessionId?.(),
+			sessionFile: ctxRef?.sessionManager?.getSessionFile?.(),
+		});
 	});
 }
