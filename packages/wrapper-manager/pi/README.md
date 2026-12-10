@@ -26,6 +26,16 @@ The current Nix-managed Pi packages are:
 - `@juicesharp/rpiv-ask-user-question`
 - `@juicesharp/rpiv-todo` (patched; adds `/reset-todo`, see below)
 
+Codemode is on by default (`defaultTools: ["+codemode"]`, set only when
+`settings.json` has no `defaultTools`): the model can write a JavaScript script
+that calls tools (`tools.bash(...)`, `tools.read(...)`, MCP tools) in parallel and
+returns only what it needs. Calls from a script pass the same `tool_call`
+handlers as the model's own, so pi-ask-permission gates each one (tested:
+manual mode with no UI blocks a mutating `bash` inside an allowed script). They
+also skip the 60-second background hand-off in `expand-bash-command.ts` (a call
+id containing `/` comes from another tool): the script gets the command's real
+result, bounded by its `timeout_ms`.
+
 `pi-background-task` provides tmux-backed, non-blocking background terminals.
 Agents use `task_start`, `task_status`, `task_logs`, `task_send`, `task_wait`,
 and `task_kill`; `/bg-tasks` opens the live task dashboard. Output is captured

@@ -32,6 +32,12 @@ try {
             const [, params] = args;
             let text = '';
             let exitCode;
+            if (!options?.operations) {
+              // Pi's own Bash (no backgrounding backend): run the command to completion.
+              const { execFileSync } = await import('node:child_process');
+              text = execFileSync('/bin/bash', ['-c', params.command], { cwd }).toString();
+              return {content: [{type: 'text', text: text.trim() || '(no output)'}], details: {native: true}, structuredContent: {output: text, exit_code: 0}};
+            }
             try {
               ({ exitCode } = await options.operations.exec(params.command, cwd, { onData: (chunk) => { text += chunk; }, timeout: params.timeout }));
             } catch (error) {
@@ -115,6 +121,16 @@ try {
   for (let i = 0; i < 100 && !existsSync(exit); i++) await new Promise((done) => setTimeout(done, 30));
   assert.equal(JSON.parse(readFileSync(exit, "utf8")).exitCode, 0);
   rmSync(dirname(output), { recursive: true, force: true });
+
+  // A call from another tool (a codemode script; Pi's id "<parent>/<n>") is not
+  // handed off: the script gets the command's real result.
+  {
+    const before = adopted.length;
+    const nested = await tool.execute("call_1/1", { command: "echo before; sleep 1; echo after" }, signal, update, realCtx);
+    assert.equal(adopted.length, before, "nested call not handed off");
+    assert.match(nested.content[0].text, /before\nafter/);
+    assert.ok(!nested.details?.backgroundTaskId);
+  }
 
   // Without the API the same call is killed at the threshold, as before.
   delete globalThis[Symbol.for("pi-background-task.api")];

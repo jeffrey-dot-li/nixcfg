@@ -228,7 +228,7 @@ Actions:
 			"Use agent spawn for work that can run in parallel or that you want kept out of your context. Give the child a self-contained task: it has not seen this conversation.",
 			"After spawning, continue independent work or end your turn. A child's replies (interim updates and its final result) arrive as messages that wake you; do not poll with agent list or sleep to wait.",
 			"Stop a child (agent stop) once its final result is in and you have no follow-up for it; a finished child otherwise stays idle.",
-			"Omit tools when spawning unless the task needs a change: the default set already has read, bash, edit, write, background tasks (task_*), web search and todo. To adjust it, use +name or -name entries; a list of plain names replaces the whole set and silently drops everything not named, such as background tasks.",
+			"Omit tools when spawning unless the task needs a change: the default set already has read, bash, edit, write, codemode, background tasks (task_*), web search and todo. To adjust it, use +name or -name entries; a list of plain names replaces the whole set and silently drops everything not named, such as background tasks.",
 		],
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("spawn"), Type.Literal("send"), Type.Literal("list"), Type.Literal("compact"), Type.Literal("configure"), Type.Literal("stop"), Type.Literal("resume")]),
@@ -239,7 +239,7 @@ Actions:
 			tools: Type.Optional(
 				Type.Array(Type.String(), {
 					description:
-						'Usually omit: the default set (read, bash, edit, write, task_* background tools, web search, todo) suits most tasks. Adjust with "+name" (grant, e.g. "+mcp__*") or "-name" (remove). Plain names replace the whole set and drop everything else, background tasks included; use them only when the child must be restricted.',
+						'Usually omit: the default set (read, bash, edit, write, codemode, task_* background tools, web search, todo) suits most tasks. Adjust with "+name" (grant, e.g. "+mcp__*") or "-name" (remove). Plain names replace the whole set and drop everything else, background tasks included; use them only when the child must be restricted.',
 				}),
 			),
 			cwd: Type.Optional(Type.String()),

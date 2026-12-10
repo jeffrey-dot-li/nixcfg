@@ -466,6 +466,10 @@
       # Defaults only: a mode chosen in /settings is kept.
       | .steeringMode = (.steeringMode // "all")
       | .followUpMode = (.followUpMode // "all")
+      # Codemode (pi 1.8): scripts that call tools in parallel and filter their
+      # output. Its nested calls still pass pi-ask-permission. Default only: a
+      # defaultTools list chosen in settings is kept.
+      | .defaultTools = (.defaultTools // ["+codemode"])
       # pi-subagents was removed (child agents replace it); drop its settings.
       | del(.subagents)
     ' "$input" > "$tmp"

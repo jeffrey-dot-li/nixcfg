@@ -97,6 +97,11 @@ export default function expandBashCommand(pi: ExtensionAPI) {
 			"For background tasks, keep notifyOnCompletion enabled and do not immediately call task_wait or poll. Do independent work, or finish the turn and resume on the completion notification. Only use blocking waits when the user explicitly requests them.",
 		],
 		async execute(id, params, signal, onUpdate, ctx) {
+			// A call made by another tool, such as a codemode script (Pi gives it the id
+			// "<parent id>/<n>"), runs as Pi's own Bash: the script waits for the real
+			// result, so there is no background hand-off and an explicit timeout is used as
+			// given. The script's own timeout_ms bounds the wait.
+			if (id.includes("/")) return createBashTool(ctx?.cwd || process.cwd()).execute(id, params, signal, onUpdate, ctx);
 			const timeout = effectiveBashTimeout(params.timeout);
 			const capped = explicitTimeout(params.timeout);
 			const api = backgroundTaskApi();
