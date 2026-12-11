@@ -39,7 +39,7 @@ export function agentCallLine(args: Record<string, unknown>, theme: Theme): stri
 			return `${title("⊕", `spawn ${String(args.name ?? "")}`.trim())}${extras ? dim(`(${extras})`) : ""}${theme.fg("dim", ":")} ${oneLine(args.task)}`;
 		}
 		case "send":
-			return `${title("✉", `→ ${who}`)}${args.mode === "steer" ? dim("(steer)") : ""}${theme.fg("dim", ":")} ${oneLine(args.message)}`;
+			return `${title("✉", `→ ${who}`)}${args.mode === "follow_up" ? dim("(follow-up)") : ""}${theme.fg("dim", ":")} ${oneLine(args.message)}`;
 		case "list":
 			return `${title("☰", "list agents")}${dim(who)}`;
 		case "compact":

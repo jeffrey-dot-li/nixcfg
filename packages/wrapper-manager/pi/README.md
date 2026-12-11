@@ -26,6 +26,41 @@ The current Nix-managed Pi packages are:
 - `@juicesharp/rpiv-ask-user-question`
 - `@juicesharp/rpiv-todo` (patched; adds `/reset-todo`, see below)
 
+### Prompt-cache stability
+
+A request reuses the provider's cached prefix only when everything before its
+new messages is unchanged: system prompt, tool declarations, and earlier
+messages. On the models here (custom `models.json` entries without
+`supportsMidConvo*` compat flags, and the OpenAI Responses API, which has no
+mid-conversation tool additions), any change to the active tool set re-sends
+the whole conversation uncached. So the declared tool set is fixed when a
+session starts, and anything optional goes through a fixed dispatcher (`mcp`,
+`codemode`):
+
+- The Nix-managed prompt text (`load-universal-agents.ts`,
+  `load-local-agents.ts`, the child-agent note) goes into named
+  `systemPromptOptions.sections`; returning a whole `systemPrompt` would replace
+  the prompt on every run.
+- pi-mcp-adapter runs with `settings.namespaceProxyTools: false`: its
+  per-server `mcp__<server>` tools come and go as servers connect, fail, or
+  re-authenticate (a failed `/mcp-adapter reconnect` removed one and cost a
+  full re-send). `patches/pi-mcp-no-server-list.patch` also keeps server names
+  out of the `mcp` tool's description (it says to call `mcp({ })`, which lists
+  them), so installing, enabling, or disabling a server leaves it unchanged.
+- pi-web-access runs with `"toolActivation": "eager"` in
+  `<agent dir>/web-search.json` (set only when unset): the web tools are
+  declared from the first request instead of being added by `web_enable`.
+- `tool_search` stays off.
+
+`extensions/cache-watch.ts` checks this. After each response it compares the
+request with the previous one and warns when the earlier request is not an
+unchanged prefix, naming the cause (`tools changed (+web_search)`, `system
+prompt changed`, `message 12 of 40 rewritten`, `model changed`) with the cached
+tokens read. It also warns when nothing changed locally but the provider read
+far less than the previous prompt from its cache (an expired entry). `/compact`
+resets it silently; side requests (permission judge, cache warming) are not
+counted. Events go to `~/.local/state/pi/cache-breaks.jsonl`.
+
 Codemode is on by default (`defaultTools: ["+codemode"]`, set only when
 `settings.json` has no `defaultTools`): the model can write a JavaScript script
 that calls tools (`tools.bash(...)`, `tools.read(...)`, MCP tools) in parallel and
@@ -527,8 +562,11 @@ message from its parent, or input typed in its tab.
   name, mailbox, model and tools (saved in `meta.json` at spawn), and delivers
   `message` once it has started.
 - **Child:** `reply_to_parent({ message, final })`, the only way it reports.
-  Each reply wakes the parent (styled like a prompt, `⇠ name update|final`);
-  `final: true` marks the child done, and the parent then stops it.
+  Each reply reaches the parent as a steer (styled like a prompt,
+  `⇠ name update|final`): it wakes an idle parent and reaches a busy one at its
+  next tool boundary. `final: true` marks the child done, and the parent then
+  stops it. Messages to a child (`agent send`, `/agents`) steer too by default;
+  `mode: "follow_up"` waits for the child's current run to end.
 - **Defaults:** `agent-control-plane/oss/deepseek-v4-1-flash-1017`, thinking
   `high`; the normal tools minus `pi_messenger`, MCP (`mcp`, `mcp__*`; the
   adapter connects lazily, so its servers never start), `agent` (no

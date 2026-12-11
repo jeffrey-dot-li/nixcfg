@@ -19,12 +19,13 @@ export default function loadUniversalAgents(pi: ExtensionAPI) {
 		instructions ??= (await readFile(instructionsFile, "utf8")).trim();
 		if (!instructions) return;
 
-		return {
-			systemPrompt: [
-				"Universal Pi defaults (Nix-managed). Machine-local and project instructions below may specialize or override these defaults:",
-				instructions,
-				event.systemPrompt,
-			].join("\n\n"),
-		};
+		const text = `Universal Pi defaults (Nix-managed). Machine-local and project instructions (AGENTS.md files) may specialize or override these defaults:\n\n${instructions}`;
+		// A named prompt section rather than a returned systemPrompt: Pi diffs
+		// sections and appends a patch for changed ones, so tool loads and prompt
+		// changes keep the cached prefix. A returned systemPrompt replaces the whole
+		// prompt on every run. (Pi before 1.8 has no systemPromptOptions.)
+		const sections = event.systemPromptOptions && (event.systemPromptOptions.sections ??= {});
+		if (sections) sections.universal_defaults = text;
+		else return { systemPrompt: `${text}\n\n${event.systemPrompt}` };
 	});
 }

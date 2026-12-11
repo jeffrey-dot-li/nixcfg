@@ -225,6 +225,7 @@
           "./extensions/undo-last-message.ts",
           "./extensions/clipboard-tools.ts",
           "./extensions/tool-timing.ts",
+          "./extensions/cache-watch.ts",
           "./extensions/child-agents/index.ts"
         ],
         "skills": ["./skills"]
@@ -250,7 +251,12 @@
     (mkPiPackage {
       pname = "pi-mcp-adapter";
       version = "7.0.1";
-      patches = [./patches/pi-mcp-google-duration.patch];
+      patches = [
+        ./patches/pi-mcp-google-duration.patch
+        # The mcp tool description names no servers (mcp({ }) lists them), so
+        # installing or enabling a server does not rewrite the prompt cache.
+        ./patches/pi-mcp-no-server-list.patch
+      ];
       owner = "nicobailon";
       repo = "pi-mcp-adapter";
       rev = "0beff98460567cd228ae08d99db5f169a1ad3034";
@@ -321,6 +327,12 @@
     # Footer chip "MCP <connected>/<enabled>" instead of
     # "🔌 MCP: 1 server enabled (1 disabled)".
     settings.mcpFooterStatus = "compact";
+    # No per-server mcp__<server> proxy tools: the adapter registers and
+    # removes them as servers connect, fail, or re-authenticate, and every
+    # change to the tool list rewrites the prompt-cache prefix. Servers stay
+    # reachable through the `mcp` tool, whose description depends only on the
+    # config, and from codemode scripts.
+    settings.namespaceProxyTools = false;
   };
   # pi-cc-extensions draws the footer (it replaces pi-footer's). Laid out for
   # half-width VS Code panes: two lines, most important chips first because
@@ -641,6 +653,21 @@
     fi
     rm -f "$mcp_tmp" "$adapter_tmp"
     trap - EXIT
+
+    # pi-web-access: declare the web tools from the first request instead of
+    # adding them mid-session through web_enable (a change to the tool list
+    # rewrites the prompt-cache prefix). Only when toolActivation is unset; the
+    # file may hold API keys, so it is rewritten atomically with mode 600.
+    web="$config_dir/web-search.json"
+    web_tmp=$(mktemp "$config_dir/.web-search.json.XXXXXX")
+    if ${pkgs.jq}/bin/jq -n --argjson web "$([ -f "$web" ] && cat "$web" || echo '{}')" '
+      if ($web | type) == "object" then $web | .toolActivation = (.toolActivation // "eager")
+      else error("not an object") end' > "$web_tmp" 2>/dev/null; then
+      install_json "$web_tmp" "$web"
+    else
+      echo "pi: could not update $web; left unchanged" >&2
+    fi
+    rm -f "$web_tmp"
   '';
 
   archive =

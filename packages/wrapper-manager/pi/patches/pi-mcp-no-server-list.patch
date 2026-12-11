@@ -1,0 +1,48 @@
+--- a/direct-tool-surface.ts
++++ b/direct-tool-surface.ts
+@@ -224,7 +224,7 @@
+ }
+ 
+ /**
+- * Pure function of config: the description must stay byte-stable across
++ * Pure function of config (and free of server names): the description must stay byte-stable across
+  * runtime metadata changes (tool counts, instructions, connection state) so
+  * re-registering the proxy tool never rewrites the cached prompt prefix.
+  * Live counts/status belong to `mcp({ })`, full instructions to
+@@ -233,28 +233,20 @@
+ export function buildProxyDescription(config: McpConfig): string {
+   let desc = "MCP gateway — URL installation, server status, tool search/describe, auth, and single MCP tool calls. When a user supplies an MCP endpoint URL, install it with the install action. Non-MCP Pi tools should be called directly, not through mcp.\n";
+ 
+-  const serverNames = Object.keys(config.mcpServers)
+-    .filter((serverName) => !isServerDisabled(config.mcpServers[serverName]));
+-  if (serverNames.length > 0) {
+-    desc += `\nServers: ${serverNames.join(", ")}\n`;
+-  }
++  // No server names here (nixcfg patch): the list changes whenever a server is
++  // installed, enabled, or disabled, and every change to a tool description
++  // rewrites the cached prompt prefix. mcp({ }) lists servers and their state.
++  desc += `\nCall mcp({ }) first to list the configured servers and their state (connected, cached, disabled); use the names it shows.\n`;
+ 
+   // Search-mode tools are real tools held inactive. Say how they wake up, or
+   // the model reads mcp({ tool }) as the only way in and never gets a schema.
+-  const searchModeServers = serverNames.filter((serverName) => {
+-    const definition = config.mcpServers[serverName];
++  const searchMode = Object.entries(config.mcpServers).some(([, definition]) => {
++    if (isServerDisabled(definition)) return false;
+     const selected = definition?.directTools !== undefined ? definition.directTools : config.settings?.directTools;
+     return selected === "search";
+   });
+-  if (searchModeServers.length > 0) {
+-    desc += `\nSearch-mode servers (${searchModeServers.join(", ")}): their tools become real, schema-backed tools the first time mcp({ search }) matches them or mcp({ tool }) calls them — after that, call them directly by name.\n`;
+-  }
+-
+-  const disabledServers = Object.entries(config.mcpServers)
+-    .filter(([, definition]) => isServerDisabled(definition))
+-    .map(([serverName]) => serverName);
+-  if (disabledServers.length > 0) {
+-    desc += `\nDisabled servers (enable with /mcp-adapter enable <server> and /reload): ${disabledServers.join(", ")}\n`;
++  if (searchMode) {
++    desc += `\nSome servers run in search mode: their tools become real, schema-backed tools the first time mcp({ search }) matches them or mcp({ tool }) calls them — after that, call them directly by name.\n`;
+   }
+ 
+   desc += `\nUsage:\n`;

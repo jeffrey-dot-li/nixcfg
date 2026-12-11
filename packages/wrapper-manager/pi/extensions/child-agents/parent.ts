@@ -217,7 +217,7 @@ export function parentAgent(pi: ExtensionAPI, root: string): void {
 
 Actions:
 - spawn: task (required), name, model ("provider/id"), thinking, tools (usually omit; ["+mcp__*"] grants, ["-bash"] removes, plain names replace the whole default set), cwd, instructions (appended to the child's system prompt). Returns its id.
-- send: id, message, mode ("follow_up" default, or "steer"). An idle child starts a turn.
+- send: id, message, mode ("steer" default: delivered at the child's next tool boundary; or "follow_up": after its current run). An idle child starts a turn.
 - list: optional id. State, model, context, last reply.
 - compact: id, optional instructions.
 - configure: id, model and/or thinking.
@@ -302,7 +302,7 @@ Actions:
 					const child = target();
 					if (!params.message?.trim()) throw new Error("send needs a message");
 					if (!child.live) throw new Error(`${child.meta.name} has stopped; ${resumeHint(child.meta.id)}.`);
-					send(child, { kind: params.mode === "steer" ? "steer" : "follow_up", text: params.message });
+					send(child, { kind: params.mode === "follow_up" ? "follow_up" : "steer", text: params.message });
 					return ok(`Sent to ${child.meta.name}.`);
 				}
 				case "list":
@@ -373,7 +373,7 @@ Actions:
 				if (!(await focusChild(child.meta))) ctx.ui.notify("Could not focus its Rex tab", "warning");
 			} else if (action === "Send message") {
 				const text = await ctx.ui.input(`Message to ${child.meta.name}`, "");
-				if (text?.trim()) send(child, { kind: "follow_up", text });
+				if (text?.trim()) send(child, { kind: "steer", text });
 			} else if (action === "Compact") {
 				send(child, { kind: "compact" });
 			} else if (action === "Stop") {

@@ -44,8 +44,9 @@ export default function loadLocalAgents(pi: ExtensionAPI) {
 		const instructions = await readLocalInstructions(root);
 		if (instructions.length === 0) return;
 
-		return {
-			systemPrompt: `${event.systemPrompt}\n\n${instructions.join("\n\n")}`,
-		};
+		// A named section keeps the cached prefix (see load-universal-agents.ts).
+		const sections = event.systemPromptOptions && (event.systemPromptOptions.sections ??= {});
+		if (sections) sections.local_agents = instructions.join("\n\n");
+		else return { systemPrompt: `${event.systemPrompt}\n\n${instructions.join("\n\n")}` };
 	});
 }

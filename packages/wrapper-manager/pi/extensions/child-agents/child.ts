@@ -156,7 +156,12 @@ export function childAgent(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.en
 	});
 
 	const note = meta?.instructions ? `${CHILD_NOTE(name)}\n\n### Instructions from the parent\n\n${meta.instructions}` : CHILD_NOTE(name);
-	pi.on("before_agent_start", async (event) => ({ systemPrompt: `${event.systemPrompt}\n\n${note}` }));
+	// A named section keeps the cached prefix (see load-universal-agents.ts).
+	pi.on("before_agent_start", async (event: any) => {
+		const sections = event.systemPromptOptions && (event.systemPromptOptions.sections ??= {});
+		if (sections) sections.child_agent = note;
+		else return { systemPrompt: `${event.systemPrompt}\n\n${note}` };
+	});
 
 	// Read the inbox (the task is waiting there) only once startup has finished:
 	// resources_discover fires after every extension's session_start. A task sent

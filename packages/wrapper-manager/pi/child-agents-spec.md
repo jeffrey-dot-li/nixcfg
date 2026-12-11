@@ -25,7 +25,7 @@ One tool, with an `action`:
 | Action | Arguments | Does |
 |---|---|---|
 | `spawn` | `task`, optional `name`, `model`, `thinking`, `tools`, `cwd`, `instructions` | Starts a child and gives it `task`; returns its `id`, `name` and where it runs |
-| `send` | `id`, `message`, `mode`: `follow_up` (default) or `steer` | Messages a child; an idle child starts a turn |
+| `send` | `id`, `message`, `mode`: `steer` (default) or `follow_up` | Messages a child; an idle child starts a turn |
 | `list` | optional `id` | Children with state, model, context use, age, last reply, location |
 | `compact` | `id`, optional `instructions` | Compacts the child's context |
 | `configure` | `id`, `model` and/or `thinking` | Switches the child's model or thinking level |

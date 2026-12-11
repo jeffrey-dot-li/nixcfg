@@ -34,32 +34,42 @@ try {
   }
   const events = instance();
   const existing = "Pi core prompt\nMachine rules\nProject rules\nOther extension instructions";
+  // Pi 1.8: the rules go in a named prompt section (Pi diffs sections and keeps
+  // the cached prefix); nothing is returned, so the rest of the prompt is untouched.
+  async function section(handlers) {
+    const event = { systemPrompt: existing, systemPromptOptions: { sections: {} } };
+    const result = await handlers.get("before_agent_start")(event);
+    assert.equal(result, undefined, "no returned systemPrompt");
+    assert.equal(event.systemPrompt, existing, "existing prompt untouched");
+    return event.systemPromptOptions.sections.universal_defaults;
+  }
   await events.get("session_start")({ reason: "startup" });
-  const result = await events.get("before_agent_start")({ systemPrompt: existing });
-  assert.ok(result.systemPrompt.endsWith(existing), "preserve the entire existing prompt");
-  assert.ok(result.systemPrompt.startsWith("Universal Pi defaults"));
-  assert.ok(result.systemPrompt.includes("Keep answers concise."));
+  const text = await section(events);
+  assert.ok(text.startsWith("Universal Pi defaults"));
+  assert.ok(text.includes("Keep answers concise."));
   assert.equal(readFileSync(machinePath, "utf8"), machineBefore, "machine-local file untouched");
-  assert.deepEqual(await events.get("before_agent_start")({ systemPrompt: existing }), result, "no cumulative injection");
+  assert.equal(await section(events), text, "same section every run (no cumulative injection)");
 
   writeFileSync(rulesPath, "# Updated defaults\nUse the new rules.\n");
-  assert.deepEqual(await events.get("before_agent_start")({ systemPrompt: existing }), result, "cache rules until session startup/reload");
+  assert.equal(await section(events), text, "cache rules until session startup/reload");
   await events.get("session_start")({ reason: "reload" });
-  const refreshed = await events.get("before_agent_start")({ systemPrompt: existing });
-  assert.ok(refreshed.systemPrompt.includes("Use the new rules."));
-  assert.ok(!refreshed.systemPrompt.includes("Keep answers concise."));
+  const refreshed = await section(events);
+  assert.ok(refreshed.includes("Use the new rules."));
+  assert.ok(!refreshed.includes("Keep answers concise."));
 
   process.env.REX_BLOCK = "block:test";
-  const inRex = await events.get("before_agent_start")({ systemPrompt: existing });
+  const inRex = await section(events);
   delete process.env.REX_BLOCK;
-  assert.equal(inRex.systemPrompt, refreshed.systemPrompt, "same prompt inside and outside Rex (prompt cache survives a terminal switch)");
+  assert.equal(inRex, refreshed, "same prompt inside and outside Rex (prompt cache survives a terminal switch)");
 
-  const fallback = await instance().get("before_agent_start")({ systemPrompt: existing });
-  assert.deepEqual(fallback, refreshed, "fallback before startup");
+  assert.equal(await section(instance()), refreshed, "fallback before startup");
+  // Pi without systemPromptOptions: prepend to the returned prompt, as before.
+  const legacy = await events.get("before_agent_start")({ systemPrompt: existing });
+  assert.ok(legacy.systemPrompt.startsWith("Universal Pi defaults") && legacy.systemPrompt.endsWith(existing));
   writeFileSync(rulesPath, " \n ");
   await events.get("session_start")({ reason: "resume" });
-  assert.equal(await events.get("before_agent_start")({ systemPrompt: existing }), undefined, "empty rules are a no-op");
-  console.log("PASS: package-relative rules, layering, cache/reload, empty file, and untouched machine rules");
+  assert.equal(await section(events), undefined, "empty rules are a no-op");
+  console.log("PASS: package-relative rules in a prompt section, legacy fallback, cache/reload, empty file, and untouched machine rules");
 } finally {
   process.chdir(cwd);
   rmSync(temp, { recursive: true, force: true });
