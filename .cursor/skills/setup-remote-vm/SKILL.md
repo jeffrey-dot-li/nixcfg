@@ -280,8 +280,12 @@ cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/memory.max"   # bytes
 
 Everything you run sits in that slice: SSH sessions (and the VS Code / Cursor
 server they start), the systemd user manager's services (Rex, tmux, pi's
-background tasks). At the cap the kernel kills the largest process in the slice
-at once, so the VM stays reachable. `set-property` writes
+background tasks). The cap protects the rest of the VM (sshd, system services),
+but not your own sessions: when most of the slice's memory is reclaimable
+(binaries, the Go and Cargo build caches, page cache), the kernel keeps
+reclaiming instead of OOM-killing, and everything in the slice can crawl for
+half an hour or more, including new SSH logins and their sudo. Set up the
+rescue login in Step 4.6 to get in during that. `set-property` writes
 `/etc/systemd/system.control/user-<uid>.slice.d/50-MemoryMax.conf`, which
 persists across reboots. Docker containers run in `system.slice`, outside the
 cap; give memory-heavy ones `--memory` / `mem_limit`.
@@ -296,6 +300,60 @@ systemd-run --user --scope -q -p MemoryMax=1G -p MemorySwapMax=0 \
 This replaces name-matching memory watchdogs (`jeffrey-cohere-new` had
 `cursor-memory-watchdog` from `~/workflow`, which missed pi, `cargo`/`rustc`
 and `~/.vscode-server`); disable those so they don't race the cap.
+
+## Step 4.6: Rescue login outside the cap (ordinary VM with systemd)
+
+Every login as your user lands in the capped slice: `pam_systemd` moves the
+SSH session there, then sshd runs your login shell (fish and the Nix profile)
+and then `sudo`, all of it paging under the cap. A second local user, `rescue`,
+has its own `user-<uid>.slice` with no `MemoryMax`, and its shell is plain
+`/bin/bash`, so its login stays fast while your slice thrashes. It has
+passwordless sudo and no password; only the key you give it can log in, on
+the usual port 22 (no firewall change). Run on the VM, with the public key of
+the key your Mac uses for this host:
+
+```bash
+sudo bash rescue-user.sh "$(cat google_compute_engine.pub)"   # script is next to this file
+```
+
+Or from the Mac in one step:
+
+```bash
+ssh <host-alias> "sudo bash -s -- '$(cat ~/.ssh/google_compute_engine.pub)'" \
+  < .cursor/skills/setup-remote-vm/rescue-user.sh
+```
+
+Add a host alias that copies `<host-alias>`'s `ProxyCommand` and
+`IdentityFile`, with:
+
+```text
+Host <host-alias>-rescue
+HostKeyAlias <host-alias>
+User rescue
+IdentitiesOnly yes
+ControlMaster no
+```
+
+`HostKeyAlias` reuses the VM's existing `known_hosts` entry. `ControlMaster no`
+keeps the login off a shared master connection, which may be stuck itself.
+Check it with `ssh <host-alias>-rescue 'cat /proc/self/cgroup; sudo -n true &&
+echo ok'`: the path should be `user.slice/user-<rescue uid>.slice/…`.
+
+To recover a thrashing slice, find what holds the memory and kill it:
+
+```bash
+ssh <host-alias>-rescue
+sudo systemctl show "user-$(id -u <you>).slice" -p MemoryCurrent -p MemoryMax
+sudo ps -u <you> -o pid,rss,etime,args --sort=-rss | head -15
+sudo kill <pid>     # kill -KILL if it ignores TERM
+```
+
+`jeffrey-cohere-new` has it: `ssh jeffrey-cohere-new-rescue`.
+
+Without a rescue user, the slow fallback is to get one root shell out of the
+slice: `ssh -t <host-alias> sudo systemd-run --pty --slice=system.slice
+/bin/bash --noprofile --norc`. The SSH login, fish and `sudo` still run under
+the cap first, which took about 5 minutes during a bad thrash.
 
 ## Step 5: Pi Coding extension in remote VS Code / Cursor
 
