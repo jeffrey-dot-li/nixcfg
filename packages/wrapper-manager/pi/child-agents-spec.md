@@ -44,7 +44,7 @@ turn without calling it has reported nothing.
 
 ## Default child
 
-- **Model:** `agent-control-plane/oss/deepseek-v4-1-flash-1017`, thinking
+- **Model:** `agent-control-plane/oss/deepseek-v4-1-flash-1214`, thinking
   `high`. `spawn` overrides model, thinking, tools and instructions.
 - **Tools:** the normal session's tools, minus `pi_messenger` (no board),
   MCP tools (`mcp`, `mcp__*`), `agent` (no grandchildren), and

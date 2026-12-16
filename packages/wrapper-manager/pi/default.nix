@@ -362,7 +362,7 @@
     judge = {
       enabled = true;
       provider = "pi";
-      model = "agent-control-plane/oss/deepseek-v4-1-flash-1017";
+      model = "agent-control-plane/oss/deepseek-v4-1-flash-1214";
       tools = ["*"];
       whenUnsure = "ask";
       whenItFails = "ask";

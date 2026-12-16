@@ -567,7 +567,7 @@ message from its parent, or input typed in its tab.
   next tool boundary. `final: true` marks the child done, and the parent then
   stops it. Messages to a child (`agent send`, `/agents`) steer too by default;
   `mode: "follow_up"` waits for the child's current run to end.
-- **Defaults:** `agent-control-plane/oss/deepseek-v4-1-flash-1017`, thinking
+- **Defaults:** `agent-control-plane/oss/deepseek-v4-1-flash-1214`, thinking
   `high`; the normal tools minus `pi_messenger`, MCP (`mcp`, `mcp__*`; the
   adapter connects lazily, so its servers never start), `agent` (no
   grandchildren) and `ask_user_question`. `spawn` takes `model`, `thinking`,
@@ -627,7 +627,7 @@ session with `/perm mode manual` (or Alt+M); reads and read-only bash still run
 on their own. `/perm` opens its settings, which then own the file.
 
 Manual mode is supervisor mode: the seeded config enables the package's judge
-with DeepSeek V4.1 Flash (`agent-control-plane/oss/deepseek-v4-1-flash-1017`,
+with DeepSeek V4.1 Flash (`agent-control-plane/oss/deepseek-v4-1-flash-1214`,
 through Pi's model registry) for every tool. Each call the agent model makes is
 reviewed first; a confident approval runs (the transcript shows `◈ approved …
 97% · risk 0.00`), a confident denial blocks it and tells the agent, and an

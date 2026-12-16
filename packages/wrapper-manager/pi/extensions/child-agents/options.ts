@@ -1,6 +1,6 @@
 /** Pure helpers for spawning children (unit-tested in tests/child-agents.mjs). */
 
-export const DEFAULT_MODEL = "agent-control-plane/oss/deepseek-v4-1-flash-1017";
+export const DEFAULT_MODEL = "agent-control-plane/oss/deepseek-v4-1-flash-1214";
 export const DEFAULT_THINKING = "high";
 /** Tools a child does not get unless spawn grants them ("+name"). */
 export const DEFAULT_EXCLUDED_TOOLS = [
