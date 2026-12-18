@@ -142,6 +142,39 @@ the container overlay: a **recreated** workspace can lose the store and need
 bootstrap again. Do not symlink or bind-mount `/nix` to the PVC without an
 explicit persistence design.
 
+### Rex on Coder
+
+`/root` is an NFS volume, which has no Unix sockets, so Rex refuses its default
+runtime directory (`~/.local/state/rex/run`). Keep the socket on the local
+overlay with `REX_RUNTIME_DIR=/tmp/rex-run`. It has to reach two places:
+
+- **Interactive shells on the workspace:** `export REX_RUNTIME_DIR=/tmp/rex-run`
+  in `/root/.profile`, before its interactive check.
+- **The Mac's SSH commands:** those run in a non-login bash with
+  `BASH_ENV=/dev/null`, so `.profile` never runs for them. Coder's SSH server
+  accepts `SetEnv`, so give the Mac a stable alias of its own, outside the
+  Coder extension's rewritten blocks:
+
+```sshconfig
+Host jeffrey-coder
+  ProxyCommand "<Coder CLI under ~/Library/Application Support/Code/User/globalStorage/coder.coder-remote/...>" --url https://coder.internal.cohere.com --use-keyring=true ssh --stdio jeffreyli/jeffrey-coder
+  User root
+  ForwardAgent yes
+  SetEnv REX_RUNTIME_DIR=/tmp/rex-run
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+```
+
+There is no systemd, so `rex server install` is unavailable; start the server
+by hand, and again after every workspace restart (which clears `/tmp`). Then add
+the host once on the Mac:
+
+```sh
+ssh jeffrey-coder rex server start
+rex hosts add jeffrey-coder ssh://jeffrey-coder --icon globe   # on the Mac
+rex -S jeffrey-coder whoami
+```
+
 ## Step 1: Install Nix (ordinary GCP/Debian VM)
 
 On the remote VM:
@@ -273,10 +306,16 @@ way out is a hard reset. Cap the user's slice instead, leaving headroom for
 `system.slice` (sshd, tailscaled, Docker):
 
 ```bash
-free -g    # total RAM; leave about 6 GiB (or 10%) outside the cap
-sudo systemctl set-property "user-$(id -u).slice" MemoryMax=56G   # for 62 GiB
+free -g    # total RAM; leave about 12 GiB (or 20%) outside the cap
+sudo systemctl set-property "user-$(id -u).slice" MemoryMax=50G   # for 62 GiB
 cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/memory.max"   # bytes
 ```
+
+`oomd.sh` (below) sets this cap too. 6 GiB of headroom (56G on 62 GiB) was too
+little: Docker, the guest agents and kernel memory charged to no cgroup (8 GB
+of page tables at the time) pushed the whole VM into a global OOM while the
+slice was still under its cap, and the kernel's only kill was a 2 MB
+`dbus-daemon`.
 
 Everything you run sits in that slice: SSH sessions (and the VS Code / Cursor
 server they start), the systemd user manager's services (Rex, tmux, pi's
@@ -300,6 +339,40 @@ systemd-run --user --scope -q -p MemoryMax=1G -p MemorySwapMax=0 \
 This replaces name-matching memory watchdogs (`jeffrey-cohere-new` had
 `cursor-memory-watchdog` from `~/workflow`, which missed pi, `cargo`/`rustc`
 and `~/.vscode-server`); disable those so they don't race the cap.
+
+### Automatic kills under memory pressure (systemd-oomd)
+
+The cap alone turns a VM-wide hang into a hang of your own slice. To end the
+thrash, `systemd-oomd` watches each `user-<uid>.slice`'s PSI `full` memory
+pressure (the share of time all its tasks were stalled on memory; the
+incidents ran at 39-62%, a healthy slice at 0). Above 30% for 20 s, it kills
+the descendant cgroup reclaiming the most memory. Jobs here have small
+cgroups, so that is usually one job: each pi background task is a
+`tmux-spawn-*.scope`, each Rex terminal is `rex.service/terminal*`. Each SSH
+session is one `session-*.scope`, though, so a runaway command in a VS Code
+terminal takes the whole VS Code server with it (it reconnects). Install it
+and the cap with the script next to this file:
+
+```bash
+sudo bash oomd.sh "$USER" 50G
+# or from the Mac:
+ssh <host-alias> 'sudo bash -s -- "$USER" 50G' < .cursor/skills/setup-remote-vm/oomd.sh
+```
+
+It writes `/etc/systemd/system/user-.slice.d/50-oomd.conf`. If `oomctl` then
+times out on D-Bus, the bus has not loaded the new package's policy: run
+`sudo systemctl reload dbus; sudo systemctl restart systemd-oomd`. `oomctl`
+should list `/user.slice/user-<uid>.slice` with "Memory Pressure Limit:
+30.00%". Kills are logged by `journalctl -u systemd-oomd` ("Killed <cgroup>
+due to memory pressure ...").
+
+Tested on `jeffrey-cohere-new` with the rescue user's slice capped at 1 GiB, a
+thrashing unit and an idle one: oomd considered 21 cgroups and killed the
+thrashing one first. Synthetic file thrash on its fast disk stays under 1%
+pressure, so the test lowered the limit to 0.05% for 5 s (`set-property
+--runtime`); at that limit the leftover pressure average also killed the idle
+unit 16 s later; at 30% for 20 s the average should fall below the limit
+within seconds of a kill.
 
 ## Step 4.6: Rescue login outside the cap (ordinary VM with systemd)
 

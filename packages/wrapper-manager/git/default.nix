@@ -25,8 +25,13 @@
     fi
   '';
   sshCommandLine = "sshCommand = ${sshWrapper}";
+  # git's builtin fsmonitor daemon starts one process per repository or
+  # worktree touched and never exits. On the Linux VMs, where agents create many
+  # worktrees, they piled up (229 daemons, about 3 GiB). Keep it on macOS only;
+  # unlike the ssh choice above, this can branch on the build platform.
+  fsmonitor = lib.boolToString pkgs.stdenv.isDarwin;
   gitConfigContent =
-    lib.strings.replaceStrings ["$GLOBAL_GITIGNORE" "$SSH_COMMAND_LINE"] [(toString globalGitignore) sshCommandLine] (lib.fileContents ./gitconfig);
+    lib.strings.replaceStrings ["$GLOBAL_GITIGNORE" "$SSH_COMMAND_LINE" "$FSMONITOR"] [(toString globalGitignore) sshCommandLine fsmonitor] (lib.fileContents ./gitconfig);
   gitConfig = pkgs.writeText "gitconfig" gitConfigContent;
 in {
   wrappers.git = {

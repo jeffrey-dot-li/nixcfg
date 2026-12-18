@@ -15,7 +15,8 @@
   # (e.g. on NixOS, which has no /usr/bin/ssh); replaced by nix build, see default.nix
   $SSH_COMMAND_LINE
   untrackedcache = true
-  fsmonitor = true
+  # true on macOS, false on Linux; replaced by nix build, see default.nix
+  fsmonitor = $FSMONITOR
   # This is replaced by actual value in nix build
   excludesFile = $GLOBAL_GITIGNORE
 

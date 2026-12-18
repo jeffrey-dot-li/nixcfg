@@ -6,9 +6,14 @@
 }: let
   user = "jeffreyli";
 in {
-  imports = [(import ../rex-config.nix user)];
+  imports = [
+    (import ../rex-config.nix user)
+    (import ../file-handlers.nix user)
+  ];
   users.knownUsers = [user];
   networking.hostName = "co-applin";
+  # Open Markdown in Rex, not Notion (which claimed it); see ../file-handlers.nix.
+  nixcfg.fileHandlers."net.daringfireball.markdown" = "com.superlogical.rex";
   nix.settings = {
     allowed-users = ["@wheel" user];
     trusted-users = ["@wheel" user];
