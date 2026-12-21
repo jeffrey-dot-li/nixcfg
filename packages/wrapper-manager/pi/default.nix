@@ -204,15 +204,34 @@
     crew.messageBudgets.chatty = 100;
   };
 
-  managedResourcePackage = pkgs.runCommand "pi-managed-resources-1.0.16" {} ''
+  # Upstream's agent workflow for commontraces.org. The served skill.md has
+  # https://commontraces.org substituted into server/install/SKILL.md; keep
+  # the revision in sync with packages/pkgs/commontraces/default.nix.
+  commontracesSkill = pkgs.runCommand "commontraces-skill" {} ''
+    mkdir -p "$out"
+    sed 's|__SITE__|https://commontraces.org|g' \
+      ${pkgs.fetchurl {
+      url = "https://raw.githubusercontent.com/MonliH/commontraces/d8ea94a5847146c818b7f94368c9d64060bb722f/server/install/SKILL.md";
+      hash = "sha256-qmTfsWVMsURRVdxepnEFD/KSx7hS0H01cBry/mobO6w=";
+    }} > "$out/SKILL.md"
+  '';
+
+  # commontraces is copied into skills/ but deliberately left out of the
+  # package manifest's skills list: extensions/commontraces.ts contributes its
+  # path through resources_discover only when /commontraces on enabled the
+  # session (off by default).
+  managedResourcePackage = pkgs.runCommand "pi-managed-resources-1.0.17" {} ''
     mkdir -p "$out"
     cp -R ${./skills} "$out/skills"
     cp -R ${./extensions} "$out/extensions"
     cp ${./AGENTS.md} "$out/AGENTS.md"
+    chmod -R u+w "$out"
+    mkdir -p "$out/skills/commontraces"
+    cp ${commontracesSkill}/SKILL.md "$out/skills/commontraces/SKILL.md"
     cat > "$out/package.json" <<'JSON'
     {
       "name": "pi-managed-resources",
-      "version": "1.0.16",
+      "version": "1.0.17",
       "pi": {
         "extensions": [
           "./extensions/load-universal-agents.ts",
@@ -226,9 +245,14 @@
           "./extensions/clipboard-tools.ts",
           "./extensions/tool-timing.ts",
           "./extensions/cache-watch.ts",
-          "./extensions/child-agents/index.ts"
+          "./extensions/child-agents/index.ts",
+          "./extensions/commontraces.ts"
         ],
-        "skills": ["./skills"]
+        "skills": [
+          "./skills/monitor",
+          "./skills/pr-manager",
+          "./skills/pr-shepherd"
+        ]
       }
     }
     JSON
@@ -749,6 +773,7 @@ in {
         (lib.makeBinPath [
           pkgs.tmux
           pkgs.nodejs
+          pkgs.commontraces
         ])
         "--set-default"
         "PI_BACKGROUND_TASK_NODE"

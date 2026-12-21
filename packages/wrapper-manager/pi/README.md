@@ -19,6 +19,7 @@ Node 24 using `node tests/google-duration.mjs <patched-adapter-store-path>`.
 The current Nix-managed Pi packages are:
 
 - local `pi-managed-resources` extensions and skills
+- `commontraces` CLI (on Pi's `PATH` for the opt-in skill, see below)
 - `pi-background-task`
 - `pi-web-access`
 - `pi-mcp-adapter` (with a managed `playwright` server, see below)
@@ -676,6 +677,10 @@ children) lists these skills; a parent tells a child to load one in its task
 given one with `/skill:<name>`. They were pi-subagents profiles; the model and
 thinking a profile pinned are now chosen at spawn, as each skill says.
 
+The manifest lists those three skill directories explicitly (rather than
+`"./skills"`) so `skills/commontraces` is not always visible: the commontraces
+extension contributes it only when enabled for that session.
+
 - **`pr-manager`** (a top-level session on Claude Opus): takes pull requests
   from other agents, holds them in a "ready to review" list until the operator
   approves them, and gets approved ones merged through one `pr-shepherd`
@@ -703,6 +708,57 @@ thinking a profile pinned are now chosen at spawn, as each skill says.
   read-only behaviour is a prompt-enforced policy, not a sandbox: it keeps
   `bash` to inspect tmux, processes, logs and Git, and that tool can mutate.
   Spawn it with `tools: ["-edit", "-write"]` to drop the file tools.
+
+## commontraces (opt-in skill, off by default)
+
+`commontraces` shares coding-agent sessions as public-domain traces on
+https://commontraces.org. It is **off for every session by default** and is
+enabled per session:
+
+- `/commontraces on` — appends `{enabled: true}` to the session branch and
+  reloads; the upstream `commontraces` skill is then contributed through
+  `resources_discover`, so the model sees it and `/skill:commontraces` works.
+- `/commontraces off` — the reverse (`{enabled: false}` and reload).
+- `/commontraces status` — says whether it is on for the active branch.
+- `/commontraces share` — injects a user message naming the current session
+  file and asks the agent to follow the commontraces skill. The message
+  explicitly says the command is not approval to upload: the agent must show
+  what it would share and wait for your answer before cleaning, uploading or
+  publishing anything.
+- `/commontraces upload` — cleans the current session and uploads it as a
+  **private draft** (`commontraces upload <session file> --yes --json`, never
+  `--publish`), after a confirmation dialog when the UI allows one. It reports
+  the draft/review URLs, or the CLI's refusal reason; nothing is published.
+
+The choice is a `commontraces` custom entry on the session branch (no entry
+means off), so reload, resume, and fork keep it, and a new session starts off.
+`/tree` updates the toggle state from the active branch (and warns to run
+`/reload` when that branch's setting differs from the already-loaded skill). The session
+file comes from `ctx.sessionManager.getSessionFile()`; ephemeral sessions
+(`--no-session`) and sessions not yet written to disk are refused. Nothing runs
+or uploads on a turn boundary: only these commands (or an agent you asked to
+share, following the skill) invoke the CLI.
+
+The CLI is packaged by `packages/pkgs/commontraces/default.nix` from a pinned
+upstream revision of the single-file `commontraces.py` and added to Pi's
+`PATH`; its wrapper puts `uv` and Python on `PATH` so `commontraces model
+install` can create its cache venv. A Nix store copy is read-only, so the
+CLI's daily self-update declines to run; update the pinned revision in both
+that package and `commontracesSkill` in `default.nix` together. The packaged
+skill is `server/install/SKILL.md` from the same revision with `__SITE__`
+replaced by `https://commontraces.org`.
+
+Tests:
+
+- `node --experimental-strip-types tests/commontraces.mjs [managed-resources
+  store path]` covers the default-off state, branch-aware toggle/reload, share
+  prompt, direct upload arguments, confirmation decline, stopped-upload message,
+  and unknown subcommands, and checks the built package's
+  `skills/commontraces/SKILL.md` has the site URL and no `__SITE__`.
+- `python3 tests/commontraces-pi.py <pi wrapper>` drives a real RPC-mode Pi
+  with a throwaway config: `skill:commontraces` is absent at startup while the
+  other packaged skills remain, `/commontraces on` loads it, and `/commontraces
+  off` unloads it.
 
 ## MCP OAuth on headless SSH hosts
 
