@@ -19,13 +19,18 @@ Which layer (macOS, the VS Code/kitty/Rex UI, or pi/Neovim) owns which keys: [do
 ## Mac OS
 
 ### Install Nix:
-Install Nix with https://nixcademy.com/posts/nix-on-macos/ guide: https://github.com/DeterminateSystems/nix-installer
+Install Lix with the Lix installer (a fork of https://github.com/DeterminateSystems/nix-installer; background: https://nixcademy.com/posts/nix-on-macos/):
 
 ```sh
 curl -sSf -L https://install.lix.systems/lix | sh -s -- install
 ```
 
+**Right after installing, back up the Nix Store volume password and set Terminal.app to `/bin/zsh`.** The `/nix` volume is encrypted with a random password whose only copy is in the System keychain; if that copy is lost, Nix has to be reinstalled. See [docs/macos-nix-store.md](docs/macos-nix-store.md) for the setup steps and for what to do when macOS asks for the "Nix Store" password at boot.
+
+If nix-darwin refuses to start because `/etc/nix/nix.conf` exists, move it aside with `sudo mv /etc/nix/nix.conf /etc/nix/nix.conf.before-nix-darwin`.
+
 ### Run configuration script:
+Use the host's own configuration: `applin` or `co-applin`.
 ```sh
 sudo nix run nix-darwin --extra-experimental-features nix-command --extra-experimental-features flakes -- switch --flake .\#applin 
 ```
