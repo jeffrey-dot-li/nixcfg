@@ -8,4 +8,5 @@ in {
   "wifi/empress.age".publicKeys = [keys.systems.latte keys.users.jeffreyli];
   "wifi/wabuwabu.age".publicKeys = [keys.systems.latte keys.users.jeffreyli];
   "cloudflared-environment.age".publicKeys = [keys.systems.latte keys.users.jeffreyli];
+  "survey-tunnel-credentials.age".publicKeys = [keys.systems.latte keys.users.jeffreyli];
 }

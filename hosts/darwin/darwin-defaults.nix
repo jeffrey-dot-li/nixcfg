@@ -19,6 +19,7 @@
         ]
       )
       pkgs.cloudflared
+      pkgs.openssh
     ];
   fonts.packages = [
     pkgs.fira-code

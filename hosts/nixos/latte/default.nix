@@ -12,6 +12,7 @@ in {
   imports = [
     ./hardware-configuration.nix
     ./cloudflare.nix
+    ./survey.nix
     ./secrets.nix
     ./gpu.nix
     ./steam.nix
