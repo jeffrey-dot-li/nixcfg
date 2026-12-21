@@ -42,6 +42,18 @@ different Coder instance. Inspect first: `~/.nix-profile/bin/nix --version`,
 `/nix`, `~/.config/nix/nix.conf`, `nix profile list`, and `df -h /nix /root`.
 If Nix is already healthy, do not reinstall it.
 
+**After a workspace restart** (it clears `/nix` and `/tmp`; `/root` stays),
+`coder-bootstrap.sh` next to this file runs every step below in order: Nix,
+build users, `nix.conf`, the Cachix cache, the profile (`add`, or `upgrade` if
+already present) and the Rex server. It is idempotent:
+
+```sh
+ssh jeffrey-coder 'bash -s' < .cursor/skills/setup-remote-vm/coder-bootstrap.sh
+```
+
+On a new workspace, still do the `.profile` and Rex steps by hand first
+(see "Rex on Coder" below).
+
 Coder's root container has no systemd and disallows mount namespaces (`unshare
 --mount` fails). The Lix daemon installer used on GCP VMs does **not** work
 here. Install upstream Nix in single-user mode instead. This installer warns
