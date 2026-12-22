@@ -204,6 +204,25 @@
     crew.messageBudgets.chatty = 100;
   };
 
+  # Upstream's Pi package (package.json + pi/): the commontraces extension and
+  # skill, opt-in per session. Keep the revision in sync with the CLI in
+  # packages/pkgs/commontraces/default.nix.
+  piCommontraces = pkgs.runCommand "pi-commontraces-0.1.0" {} ''
+    mkdir -p "$out/pi/extensions" "$out/pi/skills/commontraces"
+    cp ${pkgs.fetchurl {
+      url = "https://raw.githubusercontent.com/MonliH/commontraces/b40aa81f254a57c0e8df7719d74cbd23565918c9/package.json";
+      hash = "sha256-bRj8f/ZqJdBeoXObhYX7/vfde7Bef67jhMocrIVGAzg=";
+    }} "$out/package.json"
+    cp ${pkgs.fetchurl {
+      url = "https://raw.githubusercontent.com/MonliH/commontraces/b40aa81f254a57c0e8df7719d74cbd23565918c9/pi/extensions/commontraces.ts";
+      hash = "sha256-gz0viqIC+Cpx7VTYpky//D45vPwAbz5N7hfps9EkXD4=";
+    }} "$out/pi/extensions/commontraces.ts"
+    cp ${pkgs.fetchurl {
+      url = "https://raw.githubusercontent.com/MonliH/commontraces/b40aa81f254a57c0e8df7719d74cbd23565918c9/pi/skills/commontraces/SKILL.md";
+      hash = "sha256-o4dOUMiLtUvlaJ0aTmsEpSmSulvA95Eoa1NCR45oGlo=";
+    }} "$out/pi/skills/commontraces/SKILL.md"
+  '';
+
   managedResourcePackage = pkgs.runCommand "pi-managed-resources-1.0.16" {} ''
     mkdir -p "$out"
     cp -R ${./skills} "$out/skills"
@@ -236,6 +255,7 @@
 
   piPackages = [
     managedResourcePackage
+    piCommontraces
     piBackgroundTask
     piAskPermission
     piMessenger
@@ -455,7 +475,11 @@
           or ($source | startswith("npm:pi-messenger@"))
           or ($source == "npm:pi-ask-permission")
           or ($source | startswith("npm:pi-ask-permission@"))
-          or ($source | test("^/nix/store/[a-z0-9]+-(pi-(bg|background-task|footer|subagents|managed-(agents|resources)|web-access|mcp-adapter|cc-extensions|ask-permission|messenger)|rpiv-(ask-user-question|todo))-[0-9]"));
+          or ($source == "git:github.com/MonliH/commontraces")
+          or ($source | startswith("git:github.com/MonliH/commontraces@"))
+          or ($source == "npm:commontraces-pi")
+          or ($source | startswith("npm:commontraces-pi@"))
+          or ($source | test("^/nix/store/[a-z0-9]+-(pi-(bg|background-task|footer|subagents|managed-(agents|resources)|web-access|mcp-adapter|cc-extensions|ask-permission|messenger|commontraces)|rpiv-(ask-user-question|todo))-[0-9]"));
 
       .packages = (
         ((.packages // [])
@@ -749,6 +773,7 @@ in {
         (lib.makeBinPath [
           pkgs.tmux
           pkgs.nodejs
+          pkgs.commontraces
         ])
         "--set-default"
         "PI_BACKGROUND_TASK_NODE"
