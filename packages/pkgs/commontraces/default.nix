@@ -8,13 +8,13 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "commontraces";
-  version = "0.4.7";
+  version = "0.4.9";
 
-  # One standard-library Python file. Keep the revision in sync with the skill
-  # fetched by packages/wrapper-manager/pi/default.nix.
+  # One standard-library Python file. Keep the revision in sync with the Pi
+  # package fetched by packages/wrapper-manager/pi/default.nix.
   src = fetchurl {
-    url = "https://raw.githubusercontent.com/MonliH/commontraces/d8ea94a5847146c818b7f94368c9d64060bb722f/cli/commontraces.py";
-    hash = "sha256-PjTcp/z0Sh4uCSO4KVmMwdPHwUl+ccxfTNT7YhDUKxg=";
+    url = "https://raw.githubusercontent.com/MonliH/commontraces/b40aa81f254a57c0e8df7719d74cbd23565918c9/cli/commontraces.py";
+    hash = "sha256-soD0mXhQJ641KTpfaQwEIKAPvcr/Xk9Srwy/LrzE1J8=";
   };
 
   dontUnpack = true;

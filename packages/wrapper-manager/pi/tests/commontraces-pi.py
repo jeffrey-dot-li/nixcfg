@@ -2,7 +2,8 @@
 
   python3 tests/commontraces-pi.py <pi wrapper binary>
 
-Uses a throwaway config/home/project and no model calls. It checks that:
+Uses a throwaway config/home/project and no model calls; the wrapper installs
+the managed upstream `pi-commontraces` package. It checks that:
   - the extension command /commontraces is registered and the packaged skill
     `commontraces` is NOT offered at startup (default off), while the manifest's
     always-listed skills (pr-shepherd, ...) still are;
@@ -27,6 +28,8 @@ with tempfile.TemporaryDirectory(prefix="pi-commontraces-runtime-") as scratch:
     home, config, project, state = (scratch / n for n in ("home", "config", "project", "state"))
     for directory in (home, config, project, state):
         directory.mkdir()
+    # A hand-installed copy of the upstream package is replaced by the managed one.
+    (config / "settings.json").write_text(json.dumps({"packages": ["git:github.com/MonliH/commontraces@main"]}))
     env = {**os.environ, "HOME": str(home), "PI_CODING_AGENT_DIR": str(config), "XDG_STATE_HOME": str(state)}
     proc = subprocess.Popen(
         [str(wrapper), "--mode", "rpc", "--no-context-files"],
@@ -79,6 +82,9 @@ with tempfile.TemporaryDirectory(prefix="pi-commontraces-runtime-") as scratch:
         assert "commontraces" in names, f"extension command missing: {names}"
         assert "skill:commontraces" not in names, f"commontraces skill offered while off: {names}"
         assert "skill:pr-shepherd" in names, f"always-listed packaged skills missing: {names}"
+        packages = [p if isinstance(p, str) else p.get("source", "") for p in json.loads((config / "settings.json").read_text())["packages"]]
+        assert not any("github.com/MonliH/commontraces" in p for p in packages), packages
+        assert any("pi-commontraces-" in p for p in packages), packages
         print("PASS: default off; extension command present; other packaged skills still load")
 
         _, notes = rpc({"type": "prompt", "message": "/commontraces status"})

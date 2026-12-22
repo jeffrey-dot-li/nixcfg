@@ -19,7 +19,8 @@ Node 24 using `node tests/google-duration.mjs <patched-adapter-store-path>`.
 The current Nix-managed Pi packages are:
 
 - local `pi-managed-resources` extensions and skills
-- `commontraces` CLI (on Pi's `PATH` for the opt-in skill, see below)
+- `commontraces` CLI (on Pi's `PATH`, see below)
+- upstream `pi-commontraces` package (extension + skill, off by default, see below)
 - `pi-background-task`
 - `pi-web-access`
 - `pi-mcp-adapter` (with a managed `playwright` server, see below)
@@ -677,10 +678,6 @@ children) lists these skills; a parent tells a child to load one in its task
 given one with `/skill:<name>`. They were pi-subagents profiles; the model and
 thinking a profile pinned are now chosen at spawn, as each skill says.
 
-The manifest lists those three skill directories explicitly (rather than
-`"./skills"`) so `skills/commontraces` is not always visible: the commontraces
-extension contributes it only when enabled for that session.
-
 - **`pr-manager`** (a top-level session on Claude Opus): takes pull requests
   from other agents, holds them in a "ready to review" list until the operator
   approves them, and gets approved ones merged through one `pr-shepherd`
@@ -739,26 +736,23 @@ file comes from `ctx.sessionManager.getSessionFile()`; ephemeral sessions
 or uploads on a turn boundary: only these commands (or an agent you asked to
 share, following the skill) invoke the CLI.
 
-The CLI is packaged by `packages/pkgs/commontraces/default.nix` from a pinned
-upstream revision of the single-file `commontraces.py` and added to Pi's
-`PATH`; its wrapper puts `uv` and Python on `PATH` so `commontraces model
-install` can create its cache venv. A Nix store copy is read-only, so the
-CLI's daily self-update declines to run; update the pinned revision in both
-that package and `commontracesSkill` in `default.nix` together. The packaged
-skill is `server/install/SKILL.md` from the same revision with `__SITE__`
-replaced by `https://commontraces.org`.
+The CLI and the Pi package come from the same pinned upstream revision:
+`packages/pkgs/commontraces/default.nix` packages `commontraces.py` and adds
+it to Pi's `PATH` (its wrapper puts `uv` and Python on `PATH` so
+`commontraces model install` can create its cache venv); `piCommontraces` in
+`default.nix` packages upstream's `package.json`, `pi/extensions/commontraces.ts`
+and `pi/skills/commontraces/SKILL.md` as a store-path Pi package. Upstream
+keeps the skill out of its package manifest so the extension can contribute it
+only after `/commontraces on`. A Nix store copy is read-only, so the CLI's
+daily self-update declines to run; update both pinned revisions together.
 
-Tests:
+The extension's unit and RPC tests live upstream in `pi/tests/`. nixcfg adds an
+integration check against the wrapper and its merged settings:
 
-- `node --experimental-strip-types tests/commontraces.mjs [managed-resources
-  store path]` covers the default-off state, branch-aware toggle/reload, share
-  prompt, direct upload arguments, confirmation decline, stopped-upload message,
-  and unknown subcommands, and checks the built package's
-  `skills/commontraces/SKILL.md` has the site URL and no `__SITE__`.
-- `python3 tests/commontraces-pi.py <pi wrapper>` drives a real RPC-mode Pi
-  with a throwaway config: `skill:commontraces` is absent at startup while the
-  other packaged skills remain, `/commontraces on` loads it, and `/commontraces
-  off` unloads it.
+`python3 tests/commontraces-pi.py <pi wrapper>` drives a real RPC-mode Pi
+with a throwaway config: `skill:commontraces` is absent at startup while the
+other packaged skills remain, `/commontraces on` loads it, and `/commontraces
+off` unloads it.
 
 ## MCP OAuth on headless SSH hosts
 
