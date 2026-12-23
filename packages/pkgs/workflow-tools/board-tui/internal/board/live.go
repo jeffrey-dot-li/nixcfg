@@ -58,6 +58,8 @@ type Live struct {
 	Children  map[string][]Child // By parent session ID.
 	ChildIDs  map[string]bool
 	Librarian string // Its session ID.
+	// LibrarianPi is where it runs, if it does.
+	LibrarianPi *LivePi
 }
 
 func rex(timeout time.Duration, args ...string) ([]byte, error) {
@@ -94,12 +96,22 @@ func LoadLive() (Live, error) {
 	var open []struct {
 		Block      string `json:"block_id"`
 		RexSession string `json:"rex_session_id"`
+		Label      string `json:"label"`
 	}
 	if err := errors.Join(unmarshalList(raw.Blocks, &live.Pis), unmarshalList(raw.Open, &open)); err != nil {
 		return live, fmt.Errorf("rex: %w", err)
 	}
 	for _, b := range open {
 		live.Open[b.Block] = b.RexSession
+		// By label too: Pi reports its session only after the first message.
+		if b.Label == librarianLabel {
+			live.LibrarianPi = &LivePi{Block: b.Block, RexSession: b.RexSession}
+		}
+	}
+	for i, p := range live.Pis {
+		if id := p.SessionID(); id != "" && id == live.Librarian {
+			live.LibrarianPi = &live.Pis[i]
+		}
 	}
 	return live, nil
 }

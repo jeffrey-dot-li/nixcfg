@@ -411,6 +411,10 @@ func run(cmd string, args []string) error {
 		return replaceWith(append([]string{"board-tui"}, args...))
 
 	case "librarian":
+		// Without Rex there is nothing to find, so an error only means "start it".
+		if found, err := board.GoToLibrarian(); found {
+			return err
+		}
 		if err := os.MkdirAll(board.StateDir(), 0o755); err != nil {
 			return err
 		}

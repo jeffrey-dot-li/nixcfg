@@ -812,7 +812,7 @@ func drawHelp(w int) []string {
 		{"u", "running threads on no card; a puts one on a card"},
 		{"s", "past threads"},
 		{"m", "show or hide Todo and Done"},
-		{"g", "open the Librarian beside the board"},
+		{"g", "go to the Librarian, or open it beside the board"},
 		{"", ""},
 		{"", "Cards stay where you put them. A finished thread only marks its card;"},
 		{"", "one that asks you something or failed shows its card in the Inbox."},

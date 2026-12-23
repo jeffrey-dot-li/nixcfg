@@ -742,7 +742,10 @@ func (m model) pressBoard(k string) (tea.Model, tea.Cmd) {
 			m.view, m.line = viewLoose, 0
 			return m, m.refreshTail()
 		case "g":
-			return m, act("Opened the Librarian", func(bool) error { return board.OpenLibrarian() })
+			return m, func() tea.Msg {
+				text, err := board.OpenLibrarian()
+				return doneMsg{text: text, err: err}
+			}
 		}
 	}
 

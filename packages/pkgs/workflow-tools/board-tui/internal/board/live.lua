@@ -15,7 +15,7 @@ for _, s in ipairs(list.sessions or {}) do
     for _, layer in ipairs(w.layers or {}) do
       for _, b in ipairs(layer.blocks or {}) do
         if b.creator_name == "com.superlogical.terminal" then
-          out.open[#out.open + 1] = { block_id = b.block_id, rex_session_id = s.session_id }
+          out.open[#out.open + 1] = { block_id = b.block_id, rex_session_id = s.session_id, label = b.label }
           for _, r in ipairs(ask(b.block_id, "program_status")) do
             if r.app == "pi" then
               local rec = {

@@ -251,14 +251,33 @@ func hasRexSession(label string) bool {
 	return false
 }
 
-// OpenLibrarian opens the Librarian beside the board.
-func OpenLibrarian() error {
-	args := []string{"split", "--ratio", "35"}
+const librarianLabel = "Librarian"
+
+// OpenLibrarian goes to the Librarian, or opens it beside the board.
+func OpenLibrarian() (string, error) {
+	if found, err := GoToLibrarian(); found || err != nil {
+		return "Went to the Librarian", err
+	}
+	args := []string{"split", "--ratio", "35", "--label", librarianLabel}
 	if self := os.Getenv("REX_BLOCK"); self != "" {
 		args = append(args, "-b", self)
 	}
 	_, err := rex(5*time.Second, append(args, "--", sibling("board"), "librarian")...)
-	return err
+	return "Opened the Librarian", err
+}
+
+// GoToLibrarian goes to a Librarian that runs in another block. There is only
+// ever one: two would write to the same session file.
+func GoToLibrarian() (bool, error) {
+	live, err := LoadLive()
+	if err != nil {
+		return false, err
+	}
+	p := live.LibrarianPi
+	if p == nil || p.Block == os.Getenv("REX_BLOCK") {
+		return false, nil
+	}
+	return true, focus(*p)
 }
 
 func createWorktree(repo, branch, base, goal string) (string, error) {
