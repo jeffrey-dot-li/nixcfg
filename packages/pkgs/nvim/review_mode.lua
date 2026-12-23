@@ -164,7 +164,7 @@ end
 local function is_diff_tab(tab)
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
     local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
-    if name:match("^diffview:") or name:match("^codediff:") then return true end
+    if name:match("^diffview:") then return true end
   end
   return false
 end
@@ -545,170 +545,16 @@ local function toggle_tree()
   end
 end
 
--- The diff is drawn where the file is: the tree and every other window stay as
--- they are, and the diff follows the file you open. Two layouts:
---   split   the version before the changes in a window to the left
---   inline  removed lines shown between the real ones, for a narrow window
-local diff = {} -- layout, and for split: tab, file (window), base (window), path
-
-local function base_text(path)
-  local at = run({ "git", "-C", repo().root, "show", "HEAD:" .. path })
-  if at then return at end
-  -- A renamed file: compare it with what it was called before.
-  for line in vim.gsplit(run({ "git", "-C", repo().root, "-c", "core.quotePath=false", "diff", "-M", "--name-status", "--diff-filter=R", "HEAD" }) or "", "\n") do
-    local old, new = line:match("^R%d*\t([^\t]+)\t(.+)$")
-    if new == path then return run({ "git", "-C", repo().root, "show", "HEAD:" .. old }) end
-  end
-end
-
-local function valid(win) return win and vim.api.nvim_win_is_valid(win) end
-
-local function leave_diff(win)
-  vim.api.nvim_win_call(win, function() vim.cmd("diffoff") end)
-  vim.wo[win].winhighlight = ""
-  vim.wo[win].foldenable = vim.go.foldenable
-  vim.w[win].in_place_diff = nil
-end
-
-local function close_base()
-  if valid(diff.file) then
-    leave_diff(diff.file)
-  end
-  local base = diff.base
-  diff.base, diff.path = nil, nil
-  if valid(base) then pcall(vim.api.nvim_win_close, base, true) end
-end
-
-local function show_split()
-  local buf = vim.api.nvim_win_get_buf(diff.file)
-  local path = rel_path(buf)
-  if path == diff.path and valid(diff.base) then return end
-  local text = path and base_text(path)
-  close_base()
-  if not text then return end -- a new file has nothing to compare with
-
-  local base = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_lines(base, 0, -1, false, vim.split((text:gsub("\n$", "")), "\n"))
-  vim.bo[base].bufhidden = "wipe"
-  vim.bo[base].modifiable = false
-  vim.bo[base].tabstop = vim.bo[buf].tabstop
-  vim.api.nvim_buf_set_name(base, ("before://%d/%s"):format(base, path))
-  -- Highlighting only: setting the filetype would start plugins for it too.
-  local lang = vim.treesitter.language.get_lang(vim.bo[buf].filetype)
-  if not (lang and pcall(vim.treesitter.start, base, lang)) then vim.bo[base].syntax = vim.bo[buf].filetype end
-
-  diff.path = path
-  diff.base = vim.api.nvim_open_win(base, false, { split = "left", win = diff.file })
-  vim.w[diff.file].in_place_diff = true
-  for win, colours in pairs({
-    [diff.base] = "DiffAdd:DiffOld,DiffChange:DiffOld,DiffText:DiffOldText,DiffDelete:DiffFiller",
-    [diff.file] = "DiffAdd:DiffNew,DiffChange:DiffNew,DiffText:DiffNewText,DiffDelete:DiffFiller",
-  }) do
-    vim.api.nvim_win_call(win, function() vim.cmd("diffthis") end)
-    vim.wo[win].foldenable = false -- keep the unchanged code in view
-    vim.wo[win].foldcolumn = "0"
-    vim.wo[win].winhighlight = colours
-  end
-  diff.base_buf = base
-  -- Both sides need a bar, or they would be one line apart.
-  if vim.wo[diff.file].winbar ~= "" then vim.wo[diff.base].winbar = "%#Comment#before" end
-  if vim.api.nvim_win_get_cursor(diff.file)[1] == 1 then -- just opened: go to the first change
-    local now = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") .. "\n"
-    local first = vim.text.diff(text, now, { result_type = "indices" })[1]
-    if first then
-      vim.api.nvim_win_set_cursor(diff.file, { math.max(1, first[3]), 0 })
-      vim.api.nvim_win_call(diff.file, function() vim.cmd("normal! zz") end)
-    end
-  end
-end
-
-local function inline(on)
-  local gs = require("gitsigns")
-  gs.toggle_linehl(on)
-  gs.toggle_word_diff(on)
-  gs.toggle_deleted(on)
-end
-
--- The window that shows a file, preferring the current one.
-local function file_window()
-  local wins = { vim.api.nvim_get_current_win() }
-  vim.list_extend(wins, vim.api.nvim_tabpage_list_wins(0))
-  for _, win in ipairs(wins) do
-    if vim.api.nvim_win_get_config(win).relative == "" and rel_path(vim.api.nvim_win_get_buf(win)) then return win end
-  end
-end
-
--- Precognition's hints take up a line, which would put the sides one apart.
-local hints_were
-local function hide_hints(hide)
-  local ok, hints = pcall(require, "precognition")
-  if not ok then return end
-  if hide and hints.is_visible() then
-    hints_were = true
-    hints.hide()
-  elseif not hide and hints_were then
-    hints_were = nil
-    hints.show()
-  end
-end
-
-local function diff_off()
-  hide_hints(false)
-  if diff.layout == "inline" then inline(false) end
-  if diff.layout == "split" then close_base() end
-  diff = {}
-end
-
-local function diff_on(layout)
-  local win = file_window()
-  if not win then
-    info("Open a file from the tree first.")
-    return
-  end
-  layout = layout or (vim.api.nvim_win_get_width(win) >= 150 and "split" or "inline")
-  diff = { layout = layout, file = win, tab = vim.api.nvim_get_current_tabpage() }
-  if layout == "inline" then
-    inline(true)
+local function toggle_diffview()
+  local lib = require("diffview.lib")
+  if lib.get_current_view() then
+    vim.cmd("DiffviewClose")
+  elseif lib.views[1] and vim.api.nvim_tabpage_is_valid(lib.views[1].tabpage or -1) then
+    vim.api.nvim_set_current_tabpage(lib.views[1].tabpage)
   else
-    hide_hints(true)
-    show_split()
+    vim.cmd("DiffviewOpen")
   end
 end
-
-local function follow_file()
-  if diff.layout == "split" and not valid(diff.file) then diff_off() end
-  if diff.layout == "split" and vim.api.nvim_get_current_tabpage() == diff.tab then
-    -- Whatever is opened from the side before the changes (the tree, a search and
-    -- go-to-definition use the window you were in) belongs in the file's window.
-    if valid(diff.base) and vim.api.nvim_win_get_buf(diff.base) ~= diff.base_buf then
-      local buf = vim.api.nvim_win_get_buf(diff.base)
-      local cursor = vim.api.nvim_win_get_cursor(diff.base)
-      local focused = vim.api.nvim_get_current_win() == diff.base
-      leave_diff(diff.base)
-      vim.api.nvim_win_set_buf(diff.file, buf)
-      vim.api.nvim_win_set_cursor(diff.file, cursor)
-      if focused then vim.api.nvim_set_current_win(diff.file) end
-      diff.path = nil
-    end
-    if rel_path(vim.api.nvim_win_get_buf(diff.file)) then show_split() end
-  end
-  -- Other windows can end up with the diff's options: one split off from it, or
-  -- one showing a file that was in it, as Neovim remembers options per file.
-  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if win ~= diff.file and win ~= diff.base or diff.layout ~= "split" or not valid(diff.base) then
-      if vim.wo[win].winhighlight:find("DiffFiller", 1, true) then leave_diff(win) end
-    end
-  end
-end
-
-vim.api.nvim_create_autocmd({ "BufWinEnter", "BufEnter", "WinNew" }, { group = group, callback = vim.schedule_wrap(follow_file) })
-vim.api.nvim_create_autocmd("WinClosed", {
-  group = group,
-  callback = function(args)
-    local win = tonumber(args.match)
-    if diff.layout == "split" and (win == diff.file or (win == diff.base and diff.base)) then vim.schedule(diff_off) end
-  end,
-})
 
 -- The cursor animation opens floating windows, and one that appears while
 -- Diffview closes its tab makes that fail with E445. Pause it in Diffview tabs.
@@ -794,10 +640,9 @@ local function show_update(st)
   shown = { head = st.head_sha, base = st.base_sha }
   updates = changes(st.seen_head_sha or before, st.head_sha)
   reload_files()
-  if diff.layout == "split" then
-    diff.path = nil -- the version before the changes may be another one now
-    show_split()
-  end
+  pcall(function()
+    if require("diffview.lib").get_current_view() then vim.cmd("DiffviewRefresh") end
+  end)
   M.refresh()
   pcall(function() require("gitsigns").refresh() end)
   pcall(function() require("neo-tree.sources.manager").refresh("git_status") end)
@@ -923,14 +768,7 @@ vim.api.nvim_create_user_command("ReviewStart", function()
 end, { desc = "Open the review's changed files" })
 
 map("n", "<leader>Rf", toggle_tree, { desc = "Review: toggle changed files / full repo tree" })
-map("n", "<leader>Rd", function()
-  if diff.layout then diff_off() else diff_on() end
-end, { desc = "Review: show / hide the diff in this window" })
-map("n", "<leader>RD", function()
-  local other = diff.layout == "split" and "inline" or diff.layout == "inline" and "split" or nil
-  diff_off()
-  diff_on(other)
-end, { desc = "Review: diff side by side / inline" })
+map("n", "<leader>Rd", toggle_diffview, { desc = "Review: open / close the side-by-side diff (Diffview)" })
 map("n", "<leader>Rc", function()
   local line = vim.fn.line(".")
   add_comment(line, line)
@@ -1012,7 +850,19 @@ end, { desc = "Commits that added or removed this symbol (git log -S)" })
 
 -- Ctrl-n / Ctrl-p repeat whichever of these was used last.
 local jumps = {
-  hunk = function(dir) require("gitsigns").nav_hunk(dir > 0 and "next" or "prev") end,
+  hunk = function(dir)
+    if vim.bo.filetype == "DiffviewFiles" then -- from the file list: into the code
+      for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.wo[win].diff and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "" then vim.api.nvim_set_current_win(win) end
+      end
+    end
+    if vim.wo.diff then
+      local ok = pcall(vim.cmd, "normal! " .. (dir > 0 and "]c" or "[c"))
+      if ok then vim.cmd("normal! zz") end
+    else
+      require("gitsigns").nav_hunk(dir > 0 and "next" or "prev")
+    end
+  end,
   diag = function(dir) vim.diagnostic.jump({ count = dir, float = true }) end,
   qf = function(dir)
     local ok, err = pcall(vim.cmd, dir > 0 and "cnext" or "cprev")

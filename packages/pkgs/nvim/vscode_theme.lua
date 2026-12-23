@@ -160,23 +160,10 @@ local function apply()
   end
 
   -- Diffs: a background only, so the code keeps its colours.
-  local new, new_text, old, old_text = "#e6edcb", "#cbdd9f", "#f9dfd3", "#f2bfae"
-  hl("DiffAdd", { bg = new })
+  hl("DiffAdd", { bg = "#e6edcb" })
   hl("DiffChange", { bg = "#f3eac8" })
   hl("DiffText", { bg = "#e8d58f" })
-  hl("DiffDelete", { fg = "#dc322f", bg = old })
-  hl("DiffNew", { bg = new }) -- see review_mode.lua
-  hl("DiffNewText", { bg = new_text })
-  hl("DiffOld", { bg = old })
-  hl("DiffOldText", { bg = old_text })
-  hl("DiffFiller", { fg = "#d9d2bd", bg = c.bg })
-  hl("GitSignsAddLn", { bg = new })
-  hl("GitSignsChangeLn", { bg = new })
-  hl("GitSignsAddLnInline", { bg = new_text })
-  hl("GitSignsChangeLnInline", { bg = new_text })
-  hl("GitSignsDeleteLnInline", { bg = new_text })
-  hl("GitSignsDeleteVirtLn", { bg = old })
-  hl("GitSignsDeleteVirtLnInLine", { bg = old_text })
+  hl("DiffDelete", { fg = "#dc322f", bg = "#f9dfd3" })
 
   -- Bracket pairs (rainbow-delimiters), like editorBracketHighlight.
   local names = { "Red", "Yellow", "Blue", "Orange", "Green", "Violet", "Cyan" }

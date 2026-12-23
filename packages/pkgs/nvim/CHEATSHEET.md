@@ -129,9 +129,8 @@ are moved to a stash, which `review done` names.
 | Keys | Does |
 |---|---|
 | `Space R f` | Changed files ↔ full repo tree |
-| `Space R d` | Show or hide the diff where the file is. The tree stays, and the diff follows the file you open from it |
-| `Space R D` | Switch the diff between side by side and inline (it starts inline in a narrow window) |
-| `Space R c` | Comment on this line, or on the selected lines. Start with `nit:`, `question:`, `issue:` or `suggestion:` to give it a type. With the diff side by side, use the right one |
+| `Space R d` | Diffview: every changed file, side by side (again: close it). `Tab` / `Shift-Tab` go to the next / previous file |
+| `Space R c` | Comment on this line, or on the selected lines. Start with `nit:`, `question:`, `issue:` or `suggestion:` to give it a type. In a diff use the right-hand side |
 | `Space R l` / `Space n r` | List the comments / jump to the next one |
 | `Space R x` | Remove the comment on this line |
 | `Space R s` | Send all comments and finish the round |

@@ -39,7 +39,7 @@ function M.open(path, line)
       local buf = vim.api.nvim_win_get_buf(win)
       local usable = vim.api.nvim_win_get_config(win).relative == ""
         and vim.bo[buf].buftype == ""
-        and (not vim.wo[win].diff or vim.w[win].in_place_diff) -- not one side of Diffview
+        and not vim.wo[win].diff
       if usable and (not target or vim.api.nvim_buf_get_name(buf) == path) then target = win end
     end
     vim.cmd("normal! m'") -- Ctrl-o comes back

@@ -46,14 +46,6 @@
     rainbow-delimiters-nvim = {
       package = vip.rainbow-delimiters-nvim;
     };
-    # VS Code's diff engine ported to C for Neovim (swappable alongside Diffview).
-    codediff-nvim = {
-      package = vip.codediff-nvim;
-      setup = ''
-        local ok, cd = pcall(require, "codediff")
-        if ok and cd.setup then cd.setup({}) end
-      '';
-    };
     # VS Code-style project search panel: matches grouped under each file,
     # with optional find-and-replace. Uses ripgrep, so .gitignore applies.
     grug-far-nvim = {
