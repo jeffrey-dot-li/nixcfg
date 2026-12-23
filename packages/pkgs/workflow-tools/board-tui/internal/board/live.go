@@ -53,11 +53,11 @@ type Child struct {
 
 // Live is a snapshot of what runs right now.
 type Live struct {
-	Pis      []LivePi
-	Open     map[string]string  // The Rex session of every open terminal block.
-	Children map[string][]Child // By parent session ID.
-	ChildIDs map[string]bool
-	Manager  string // The Board Manager's session ID.
+	Pis       []LivePi
+	Open      map[string]string  // The Rex session of every open terminal block.
+	Children  map[string][]Child // By parent session ID.
+	ChildIDs  map[string]bool
+	Librarian string // Its session ID.
 }
 
 func rex(timeout time.Duration, args ...string) ([]byte, error) {
@@ -80,7 +80,7 @@ func rex(timeout time.Duration, args ...string) ([]byte, error) {
 // LoadLive reads the running Pis from Rex and their child agents from the
 // child-agents mailbox. On a Rex error the snapshot is still usable, but empty.
 func LoadLive() (Live, error) {
-	live := Live{Open: map[string]string{}, Manager: managerSessionID()}
+	live := Live{Open: map[string]string{}, Librarian: librarianSessionID()}
 	live.Children, live.ChildIDs = loadChildren()
 	out, err := rex(5*time.Second, "do", "--autostart=false", "-e", liveLua)
 	if err != nil {
@@ -111,8 +111,8 @@ func unmarshalList(raw json.RawMessage, into any) error {
 	return json.Unmarshal(raw, into)
 }
 
-func managerSessionID() string {
-	fh, err := os.Open(ManagerSession())
+func librarianSessionID() string {
+	fh, err := os.Open(LibrarianSession())
 	if err != nil {
 		return ""
 	}

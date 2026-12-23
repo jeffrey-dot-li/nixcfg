@@ -4,7 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 /**
  * Labels Pi's Rex window with the session's name, or else with its git branch
  * and first prompt, so windows are not all called "Window 1a2b3c4d". Child
- * agents and the Board Manager are left alone: whatever opened them names them.
+ * agents and the Librarian are left alone: whatever opened them names them.
  */
 function oneLine(text: string, max: number): string {
 	const cleaned = text.replace(/\s+/g, " ").trim();
@@ -24,7 +24,7 @@ function gitBranch(cwd: string): Promise<string> {
 }
 
 export default function rexWindowLabel(pi: ExtensionAPI) {
-	if (!process.env.REX_BLOCK || process.env.PI_AGENT_ID || process.env.PI_BOARD_MANAGER) return;
+	if (!process.env.REX_BLOCK || process.env.PI_AGENT_ID || process.env.PI_LIBRARIAN) return;
 	let current = "";
 
 	// message_end comes before the message is in the session, so it is passed in.

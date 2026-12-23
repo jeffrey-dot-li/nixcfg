@@ -1,9 +1,9 @@
 ---
-name: board-manager
-description: Manager for the local board (`board` CLI), managed worktrees (`wt`), and past Pi sessions. Use when asked to route a new task, find an older thread, see what needs the user, or reprioritize todos.
+name: librarian
+description: Keeper of the local board (`board` CLI), managed worktrees (`wt`), and past Pi sessions. Use when asked to route a new task, find an older thread, see what needs the user, or reprioritize todos.
 ---
 
-# Board Manager
+# Librarian
 
 You run in a pane beside the user's board. You and the board share the same cards through the `board` CLI (`board help` lists every command), so whatever you change shows up there within seconds. Never edit `board.json` yourself.
 

@@ -190,7 +190,7 @@ func TestItemsStates(t *testing.T) {
 			pi("b6", "loose", "done", now),
 			pi("b7", "seen", "done", now),
 		},
-		Open: map[string]string{"b2": "r"}, Manager: "mgr", ChildIDs: map[string]bool{"kid": true},
+		Open: map[string]string{"b2": "r"}, Librarian: "mgr", ChildIDs: map[string]bool{"kid": true},
 		Children: map[string][]Child{"loose": {{Name: "helper"}}},
 	}
 	got := map[string]Item{}
@@ -198,7 +198,7 @@ func TestItemsStates(t *testing.T) {
 		got[it.ID] = it
 	}
 	if len(got) != 5 {
-		t.Errorf("got %d items; the manager, child agents and dismissed Pis must not be listed", len(got))
+		t.Errorf("got %d items; the Librarian, child agents and dismissed Pis must not be listed", len(got))
 	}
 	for id, state := range map[string]string{"new": "", "asleep": "asleep", "starting": "idle", "fresh": "idle", "pi-loose": "done"} {
 		if got[id].State != state {

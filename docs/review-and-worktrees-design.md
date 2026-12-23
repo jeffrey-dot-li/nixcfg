@@ -233,6 +233,16 @@ Separate **reusable domain knowledge** from **active conversation state**:
     - The `Review Desk` Rex window is literally plain `nvim` in `~/ARRIS`.
     - Entering Review Mode (`review <branch|pr#>`) runs `git review` and activates a lightweight Lua overlay: Changed Tree ↔ Full Neo-tree toggle, optional diff view (`diffview` / `codediff` / `critique`), statusline badge (`[REVIEW: branch · N comments]`), and `<leader>rc` / `<leader>rs` batched commenting (`→ pi` or `→ gh`). Everything else is just normal `nvim` (LSP, Telescope, Split+Go-to-Def).
 
+### Revised after first use (Dec 23)
+
+These replace the parts of the decisions above that they contradict.
+
+- **Two primitives and a link.** A *card* is something to keep track of: title, column, priority, one free-text note. A *thread* is a Pi session. Cards link to any number of threads and URLs, and threads to any number of cards. A thread has one *current card*, which its questions show up on. No agent types, no fixed fields, no enforced WIP limit.
+- **The board answers "what am I working on?"**, not "which agent just finished?". Cards stay where they are put; finishing only marks them. Threads without a card fold into one line. Rex's own notifications go off.
+- **One-off work gets its own thread** instead of the nearest idle agent: launched from anywhere, runs in the background, reports to the Inbox, and stops when dismissed. By default it investigates and drafts only.
+- **Project knowledge lives in a library, not in long-lived chats.** nixcfg has the machinery (`library.ts`); the contents are a private directory linked at `~/.config/library`. Agents report corrections, and only the Librarian edits.
+- **The Board Manager is now the Librarian**: one agent for the board and the library.
+
 ---
 
 ## 4.5 Code Review Philosophy (matklad-aligned)

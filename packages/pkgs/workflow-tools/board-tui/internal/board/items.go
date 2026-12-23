@@ -81,7 +81,7 @@ func Items(f *File, live Live, title func(LivePi) string) []Item {
 	for i := range live.Pis {
 		p := &live.Pis[i]
 		id := p.SessionID()
-		if used[p.Block] || id == "" || id == live.Manager || live.ChildIDs[id] {
+		if used[p.Block] || id == "" || id == live.Librarian || live.ChildIDs[id] {
 			continue
 		}
 		if f.Dismissed[id].After(p.Since) {

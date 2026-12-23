@@ -80,7 +80,7 @@ end
 
 rex.action{
   name = "board_workspace",
-  title = "Open Board + Manager",
+  title = "Open Board + Librarian",
   run = function()
     local open = board_window()
     if open then
@@ -88,10 +88,10 @@ rex.action{
       return
     end
     check(rex.session.new_window{
-      window_label = "Board + Manager",
+      window_label = "Board + Librarian",
       layout = rex.layout.horizontal(0.68,
         terminal({ board_tui }, nil, "Board"),
-        terminal({ board, "manager" }, nil, "Board Manager")),
+        terminal({ board, "librarian" }, nil, "Librarian")),
     })
   end,
 }

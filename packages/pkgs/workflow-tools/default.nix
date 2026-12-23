@@ -3,7 +3,7 @@
   buildGoModule,
   gitMinimal,
 }: let
-  managerSkill = ../../wrapper-manager/pi/skills/board-manager/SKILL.md;
+  librarianSkill = ../../wrapper-manager/pi/skills/librarian/SKILL.md;
 in
   buildGoModule {
     pname = "workflow-tools";
@@ -21,7 +21,7 @@ in
     ldflags = [
       "-s"
       "-w"
-      "-X main.boardManagerSkill=${managerSkill}"
+      "-X main.librarianSkill=${librarianSkill}"
     ];
     meta = {
       description = "Zero-Python Go workflow CLIs (board, board-tui, wt, review) for Rex + Pi + Nvim";

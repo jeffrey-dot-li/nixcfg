@@ -242,6 +242,7 @@
           "./extensions/static-working-indicator.ts",
           "./extensions/session-info-status.ts",
           "./extensions/rex-window-label.ts",
+          "./extensions/library.ts",
           "./extensions/undo-last-message.ts",
           "./extensions/clipboard-tools.ts",
           "./extensions/tool-timing.ts",

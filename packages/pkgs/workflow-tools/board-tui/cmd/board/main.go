@@ -1,5 +1,5 @@
 // Command board is the command line of the local board: the same cards and
-// actions as board-tui, for scripts and for the Board Manager agent.
+// actions as board-tui, for scripts and for the Librarian agent.
 package main
 
 import (
@@ -15,8 +15,8 @@ import (
 	"board-tui/internal/board"
 )
 
-// boardManagerSkill is the path of the Board Manager's skill, set at build time.
-var boardManagerSkill string
+// librarianSkill is the path of the Librarian's skill, set at build time.
+var librarianSkill string
 
 const usage = `Usage: board <command>
 
@@ -35,7 +35,7 @@ const usage = `Usage: board <command>
   rm <id>                          remove the card; its session is kept
   sessions [--days 30] [--repo R] [--json]
                                    list past Pi sessions (--days 0 for all)
-  tui | manager                    open the board or the Board Manager here
+  tui | librarian                  open the board or the Librarian here
 
 <id> is a card ID or its first letters, or the pi-... ID that ls shows for a
 running Pi without a card. --force also ignores the limit on active cards.
@@ -271,16 +271,16 @@ func run(cmd string, args []string) error {
 	case "tui":
 		return replaceWith(append([]string{"board-tui"}, args...))
 
-	case "manager":
+	case "librarian":
 		if err := os.MkdirAll(board.StateDir(), 0o755); err != nil {
 			return err
 		}
-		argv := []string{"pi", "--session", board.ManagerSession(), "--name", "Board Manager"}
-		if boardManagerSkill != "" {
-			argv = append(argv, "--append-system-prompt", boardManagerSkill)
+		argv := []string{"pi", "--session", board.LibrarianSession(), "--name", "Librarian"}
+		if librarianSkill != "" {
+			argv = append(argv, "--append-system-prompt", librarianSkill)
 		}
 		// Keeps the rex-window-label extension from renaming the board's window.
-		if err := os.Setenv("PI_BOARD_MANAGER", "1"); err != nil {
+		if err := os.Setenv("PI_LIBRARIAN", "1"); err != nil {
 			return err
 		}
 		return replaceWith(argv)

@@ -78,8 +78,8 @@ func home() string {
 
 func boardPath() string { return filepath.Join(StateDir(), "board.json") }
 
-// ManagerSession is the Board Manager's Pi session file.
-func ManagerSession() string { return filepath.Join(StateDir(), "manager-session.jsonl") }
+// LibrarianSession is the Librarian's Pi session file.
+func LibrarianSession() string { return filepath.Join(StateDir(), "librarian-session.jsonl") }
 
 // Load reads the board. A missing file is an empty board; an unreadable one is
 // an error, so that it is never overwritten by an empty board.
@@ -98,7 +98,7 @@ func Load() (*File, error) {
 	return &f, nil
 }
 
-// Mutate changes the board under a lock, so the UI, the CLI and the manager
+// Mutate changes the board under a lock, so the UI, the CLI and the Librarian
 // agent can write at the same time without losing each other's changes.
 func Mutate(change func(*File) error) error {
 	if err := os.MkdirAll(StateDir(), 0o755); err != nil {

@@ -490,6 +490,21 @@ extension UI context does not have (the patch requests one through
 `ctx.ui.setStatus`). It also drops the separate `│ Ran 1 command, read 1 file`
 agent-summary line in compact mode, where the row already shows the counts.
 
+## Library
+
+`library.ts` gives every session the same project knowledge, whatever directory
+it starts in. The contents are private and never belong in this repository.
+Link a directory (or set `PI_LIBRARY`), then restart Pi:
+
+```fish
+ln -s ~/path/to/private-repo ~/.config/library
+```
+
+- `INDEX.md`: a short overview, added to the system prompt.
+- `skills/`: the library's own skills.
+- `skills.txt`: more skill directories, one per line, such as another repo's
+  `.cursor/skills`, which Pi does not search by itself.
+
 ## Agent message board (pi-messenger)
 
 [pi-messenger](https://github.com/nicobailon/pi-messenger) puts the Pi sessions
