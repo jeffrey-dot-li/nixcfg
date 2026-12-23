@@ -71,7 +71,10 @@
   logs = log --pretty=format:\"%Cgreen%h%Creset - %Cblue%an%Creset @ %ar : %s\"
   logtags = log --tags --simplify-by-decoration --pretty=format:\"%Cgreen%h%Creset -%d - %Cblue%an%Creset @ %ar : %s\"
   logg = log --stat
-  review = "!f() { if [ \"$#\" -ne 2 ]; then echo \"usage: git review <base> <pr>\" >&2; return 2; fi; mb=$(git merge-base \"$1\" \"$2\") || return 1; git switch --detach \"$mb\" && git merge --squash \"$2\" && git reset; }; f"
+  # Show <pr> as uncommitted changes on top of its merge base with <base>. No
+  # merge is involved, so no conflicts. `review` (workflow-tools) does this and
+  # also remembers where to return to.
+  review = "!f() { if [ \"$#\" -ne 2 ]; then echo \"usage: git review <base> <pr>\" >&2; return 2; fi; if [ -n \"$(git status --porcelain -uno)\" ]; then echo \"git review: commit or stash your changes first\" >&2; return 1; fi; mb=$(git merge-base \"$1\" \"$2\") || return 1; git switch --detach --no-overwrite-ignore \"$2\" && git reset -q -N \"$mb\"; }; f"
 [feature]
   manyFiles = true
 [submodule]
