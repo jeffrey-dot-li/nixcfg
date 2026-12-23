@@ -67,12 +67,17 @@ local function cwd_of(block_id)
   return pwd and pwd.pwd and pwd.pwd:gsub("^file://[^/]*", "") or nil
 end
 
--- Finds an open board by its block's label: windows get renamed.
-local function board_window()
-  for _, window in ipairs(check(rex.session.view{}).windows or {}) do
-    for _, layer in ipairs(window.layers or {}) do
-      for _, block in ipairs(layer.blocks or {}) do
-        if block.label == "Board" then return window end
+-- Finds an open board in any session, by its block's label: windows get renamed.
+local function find_board()
+  for _, session in ipairs(check(rex.call("session.list")).sessions or {}) do
+    -- Another session can only be read once this connection is attached to it.
+    local attached = rex.call("session.attach", { session_id = session.session_id })
+    local view = attached and attached.view
+    for _, window in ipairs(view and view.windows or {}) do
+      for _, layer in ipairs(window.layers or {}) do
+        for _, block in ipairs(layer.blocks or {}) do
+          if block.label == "Board" then return session.session_id, window.window_id end
+        end
       end
     end
   end
@@ -82,17 +87,18 @@ rex.action{
   name = "board_workspace",
   title = "Open Board",
   run = function(ctx)
-    local open = board_window()
-    if open then
-      -- focus_window alone leaves the app showing its current window.
-      check(rex.session.focus_window{ window_id = open.window_id })
-      if ctx.client_id then
-        rex.client.queue("session.select", { session_id = ctx.session_id, window_id = open.window_id })
-      end
-      return
+    local session_id, window_id = find_board()
+    if not window_id then
+      -- The board gets the whole window; g in it opens the Librarian beside it.
+      local window = check(rex.session.new_window{ window_label = "Board", layout = terminal({ board_tui }, nil, "Board") })
+      session_id, window_id = ctx.session_id, window.window_id
     end
-    -- The board gets the whole window; g in it opens the Librarian beside it.
-    check(rex.session.new_window{ window_label = "Board", layout = terminal({ board_tui }, nil, "Board") })
+    -- The app does not follow the server's active window, so ask it to go there.
+    if ctx.client_id then
+      rex.client.queue("session.select", { session_id = session_id, window_id = window_id })
+    else
+      check(rex.session.focus_window{ session_id = session_id, window_id = window_id })
+    end
   end,
 }
 
