@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +31,8 @@ const usage = `Usage:
   review pr <number> [--base REF] [--since SHA | --delta] [--no-nvim]
   review status
   review ui            open Neovim on the active review again
+  review update        move the active review to the newest commits (Neovim does
+                       this by itself when the agent commits)
   review done
 
 Start:
@@ -50,14 +53,17 @@ Done:
 // created by nvim for comments outside a review; the checkout is then the
 // user's own and must not be touched.
 type ReviewState struct {
-	Kind         string          `json:"kind"`
-	Target       string          `json:"target"`
-	Title        string          `json:"title"`
-	PRNumber     *int            `json:"pr_number"`
-	BaseRef      string          `json:"base_ref"`
-	BaseSHA      string          `json:"base_sha"`
-	HeadSHA      string          `json:"head_sha"`
-	PrevHeadSHA  string          `json:"prev_head_sha,omitempty"`
+	Kind        string `json:"kind"`
+	Target      string `json:"target"`
+	Title       string `json:"title"`
+	PRNumber    *int   `json:"pr_number"`
+	BaseRef     string `json:"base_ref"`
+	BaseSHA     string `json:"base_sha"`
+	HeadSHA     string `json:"head_sha"`
+	PrevHeadSHA string `json:"prev_head_sha,omitempty"`
+	// SeenSHA is the version the reviewer had read before the review was
+	// updated: what changed since is marked in Neovim.
+	SeenSHA      string          `json:"seen_head_sha,omitempty"`
 	Round        int             `json:"round"`
 	Scope        string          `json:"scope"`
 	AgentBlock   string          `json:"agent_block"`
@@ -259,6 +265,119 @@ func enter(base, head string) error {
 	// -N keeps new files visible to `git diff`, gitsigns and diff viewers.
 	_, err := git("reset", "--quiet", "--mixed", "-N", base)
 	return err
+}
+
+// update moves an open review to a newer version of what is reviewed. Edits the
+// reviewer made are carried over; if they are in the way, nothing changes.
+func update(st *ReviewState, head string) error {
+	if _, err := git("symbolic-ref", "--quiet", "HEAD"); err == nil || mustGit("rev-parse", "HEAD") != st.BaseSHA {
+		return errors.New("HEAD was moved during the review, so it cannot be updated")
+	}
+	base := st.BaseSHA
+	if st.Scope != "since-last" {
+		tip, err := commit(st.BaseRef)
+		if err == nil {
+			tip, err = git("merge-base", tip, head)
+		}
+		if err != nil {
+			return fmt.Errorf("%s and %s have no common history", st.BaseRef, st.Target)
+		}
+		base = tip
+	}
+	comments, err := moveComments(st.Comments, st.HeadSHA, head)
+	if err != nil {
+		return err
+	}
+	// On top of the reviewed commit only the reviewer's edits are left, and
+	// switching keeps those or refuses as a whole.
+	if _, err := git("reset", "--quiet", "--mixed", st.HeadSHA); err != nil {
+		return err
+	}
+	if _, err := git("switch", "--quiet", "--detach", "--no-overwrite-ignore", head); err != nil {
+		_, _ = git("switch", "--quiet", "--detach", st.HeadSHA)
+		_, _ = git("reset", "--quiet", "--mixed", "-N", st.BaseSHA)
+		return err
+	}
+	if _, err := git("reset", "--quiet", "--mixed", "-N", base); err != nil {
+		return err
+	}
+	if st.SeenSHA == "" {
+		st.SeenSHA = st.HeadSHA
+	}
+	st.HeadSHA, st.BaseSHA, st.Comments = head, base, comments
+	st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	return saveState(st)
+}
+
+// newestHead is the current commit of what st reviews.
+func newestHead(st *ReviewState) string {
+	if st.PRNumber != nil {
+		mustGit("fetch", "--quiet", "origin", fmt.Sprintf("+refs/pull/%d/head:%s", *st.PRNumber, prRef(*st.PRNumber)))
+		return mustGit("rev-parse", prRef(*st.PRNumber))
+	}
+	if sha, err := commit("refs/heads/" + st.Target); err == nil {
+		return sha
+	}
+	return resolveBranch(st.Target)
+}
+
+func updateCommand() {
+	st := loadState()
+	if st == nil || st.HeadSHA == "" {
+		fatalf("no active review")
+	}
+	old, head := st.HeadSHA, newestHead(st)
+	if old == head {
+		fmt.Println("Nothing new.")
+		return
+	}
+	if err := update(st, head); err != nil {
+		fatalf("not updated: %v", err)
+	}
+	stat, _ := git("diff", "--shortstat", old, head)
+	fmt.Printf("Updated %s: %s\n", st.Target, stat)
+}
+
+var hunkHeader = regexp.MustCompile(`(?m)^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+
+// moveComments gives comments the line numbers their code has in another version.
+func moveComments(raw json.RawMessage, from, to string) (json.RawMessage, error) {
+	var comments []map[string]any
+	if err := json.Unmarshal(raw, &comments); err != nil || len(comments) == 0 {
+		return raw, err
+	}
+	for _, c := range comments {
+		file, _ := c["file"].(string)
+		out, err := git("--literal-pathspecs", "diff", "-U0", "--no-ext-diff", "--no-color", from, to, "--", file)
+		if err != nil {
+			return raw, err
+		}
+		for _, key := range []string{"start_line", "end_line"} {
+			line, ok := c[key].(float64)
+			if !ok {
+				continue
+			}
+			moved := int(line)
+			for _, m := range hunkHeader.FindAllStringSubmatch(out, -1) {
+				n := func(i int) int {
+					if m[i] == "" {
+						return 1
+					}
+					v, _ := strconv.Atoi(m[i])
+					return v
+				}
+				oldAt, oldN, newAt, newN := n(1), n(2), n(3), n(4)
+				switch {
+				case oldN > 0 && int(line) >= oldAt && int(line) < oldAt+oldN: // The line itself changed.
+					moved = max(1, newAt+min(int(line)-oldAt, max(newN-1, 0)))
+				case int(line) >= oldAt+max(oldN, 1):
+					moved += newN - oldN
+				}
+			}
+			c[key] = moved
+		}
+	}
+	return json.Marshal(comments)
 }
 
 // leave returns to the checkout the review started from.
@@ -493,6 +612,7 @@ func start(args []string) {
 			st.Round, st.PrevHeadSHA = last.Round, last.Head
 		}
 	}
+	explicit := *delta || *since != ""
 	if active && !same && *noSwitch {
 		fatalf("this checkout is on a review of %s; finish that first (review done)", prev.Target)
 	}
@@ -585,7 +705,19 @@ func start(args []string) {
 	}
 
 	if keep {
-		st.BaseSHA, st.Scope = prev.BaseSHA, prev.Scope
+		st.BaseSHA, st.Scope, st.SeenSHA = prev.BaseSHA, prev.Scope, prev.SeenSHA
+	}
+
+	// Opening an active review again: bring it up to date, comments and all.
+	if *cont && same && !keep && !*discard && !explicit {
+		if err := update(prev, st.HeadSHA); err != nil {
+			fatalf("%v", err)
+		}
+		fmt.Printf("Review of %s updated\n", prev.Title)
+		if !*noNvim && os.Getenv("NVIM") == "" && isTerminal(os.Stdout) {
+			ui()
+		}
+		return
 	}
 
 	if same && prev.HeadSHA == st.HeadSHA {
@@ -716,6 +848,8 @@ func main() {
 			fatalf("no active review")
 		}
 		ui()
+	case "update":
+		updateCommand()
 	case "done":
 		done(args[1:])
 	default:

@@ -135,6 +135,8 @@ are moved to a stash, which `review done` names.
 | `Space R l` / `Space n r` | List the comments / jump to the next one |
 | `Space R x` | Remove the comment on this line |
 | `Space R s` | Send all comments and finish the round |
+| `Space n u` | Next place the agent updated while you were reading (blue line numbers) |
+| `Space R u` | You have read the updates: clear their marks |
 | `Space R i` | Show the review's status |
 | `Space g d` | Definition in a split, with the caller still visible |
 | `Space f w` | Every use of the symbol under the cursor (whole word, whole repo) |
@@ -144,6 +146,11 @@ the review's body. For a branch it pastes the comments into the agent's prompt
 beside you without pressing Enter; with no agent in the window they go to the
 clipboard. The last batch is also in
 `.git/review-last-batch.md`. If sending fails, the comments stay.
+
+While a review is open it follows the agent's commits: you stay on the same code,
+your comments and edits are kept, and changed lines get a blue number. If you
+have changed the same file yourself, it says so and waits (`:ReviewUpdate`). For
+a PR, `:ReviewUpdate` fetches the newest version.
 
 From the board or `/review`, the next review of the same branch shows only what
 changed since the last one (in a shell: `review <branch> --continue`).

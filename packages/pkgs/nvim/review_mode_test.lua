@@ -132,6 +132,49 @@ function tests.comments_follow_edits()
   eq(10, m[1][2])
 end
 
+function tests.follows_new_commits()
+  new_repo({ kind = "agent", target = "work", base_sha = "x" })
+  local work = repo .. "-agent"
+  sh("git", "-C", repo, "branch", "work", head)
+  sh("git", "-C", repo, "worktree", "add", "-q", work, "work")
+  comment("a.txt", "20G", "nit", "stays on its line")
+  press("25G")
+  local here_line = vim.api.nvim_get_current_line()
+  ReviewMode.check_for_update()
+  -- A stub of `review update`: Go's tests cover the real one.
+  local text = vim.fn.readfile(work .. "/a.txt")
+  table.insert(text, 3, "added by the agent")
+  vim.fn.writefile(text, work .. "/a.txt")
+  sh("git", "-C", work, "commit", "-qam", "fix")
+  local new = vim.trim(vim.fn.system({ "git", "-C", work, "rev-parse", "HEAD" }))
+  local st = state()
+  st.seen_head_sha, st.head_sha, st.comments[1].start_line, st.comments[1].end_line = head, new, 21, 21
+  write(tmp .. "/next.json", { vim.json.encode(st) })
+  write(tmp .. "/bin/review", { "#!/bin/sh", ("cp %s/a.txt %s/a.txt; cp %s/next.json %s/.git/review-state.json"):format(work, repo, tmp, repo) })
+  vim.uv.fs_chmod(tmp .. "/bin/review", 493)
+
+  ReviewMode.check_for_update()
+  vim.wait(3000, function() return state().head_sha == new and vim.fn.line(".") == 26 end)
+  eq({ 26, here_line }, { vim.fn.line("."), vim.api.nvim_get_current_line() })
+  eq({ "a.txt:21-21" }, where())
+  press(" nu")
+  eq({ 3, "added by the agent" }, { vim.fn.line("."), vim.api.nvim_get_current_line() })
+  press(" Ru")
+  eq(nil, state().seen_head_sha)
+  eq({ "a.txt:21-21" }, where())
+
+  -- Unsaved changes in a file that was updated hold the update back.
+  table.insert(text, 1, "again")
+  vim.fn.writefile(text, work .. "/a.txt")
+  sh("git", "-C", work, "commit", "-qam", "again")
+  press("Gomine<Esc>")
+  ReviewMode.check_for_update()
+  vim.wait(500)
+  eq(new, state().head_sha)
+  eq("mine", vim.fn.getline("$"))
+  vim.cmd("edit!")
+end
+
 function tests.lines_are_sent_as_of_the_reviewed_commit()
   new_repo({ agent_block = "b1" })
   comment("a.txt", "10G", "issue", "first")

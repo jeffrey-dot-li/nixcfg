@@ -146,9 +146,15 @@ out of this file.
   code. Answer what was asked, briefly and from the code, with paths as
   `path/to/file.go:120`: they can click those. Don't change code because of a
   question; if it reveals a problem, say so and offer the fix.
+- When they ask for a change, make it and commit it to the reviewed branch right
+  away, one commit per topic. Their open review picks up new commits within
+  seconds and marks the changed lines. Then say in a sentence or two what
+  changed, with paths.
 - A review checks the branch out in the repository's main checkout. Don't
-  commit, switch branches or edit files there until it is finished; work in
-  your own worktree.
+  commit, switch branches or edit files there until it is finished. If you
+  don't have a worktree yet, `wt create <branch>` makes one for the reviewed
+  branch. When `main` itself is reviewed, commit on a branch of its own and move
+  main to it: `git fetch . HEAD:main`.
 
 ## Copyable content
 

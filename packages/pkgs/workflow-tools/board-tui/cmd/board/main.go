@@ -368,7 +368,7 @@ func run(cmd string, args []string) error {
 		if r, err = board.RequestReview(r, *dir); err != nil {
 			return err
 		}
-		fmt.Printf("Asked for a review of %s. It is in the user's Inbox; their comments come to this session.\n", r.Name())
+		fmt.Printf("Asked for a review of %s. It is in the user's Inbox; their comments come to this session,\nand commits you add to it while they read show up in their review.\n", r.Name())
 
 	case "open-review":
 		pos, err := parseAny(fs, args)

@@ -54,6 +54,8 @@ end
 -- Comments are extmarks while their file is open, so they follow edits.
 local marks = {} -- buf -> { extmark id -> comment id }
 
+local known_head -- the version the marks belong to
+
 local function read_state()
   local r = repo()
   if not r or vim.fn.filereadable(r.state) == 0 then return nil end
@@ -71,6 +73,9 @@ end
 local function load_state()
   local st = read_state()
   if not st then return nil end
+  if st.head_sha ~= known_head then -- `review update` has moved the comments
+    known_head, marks = st.head_sha, {}
+  end
   local by_id, moved = {}, false
   for _, c in ipairs(st.comments) do
     if c.id then by_id[c.id] = c end
@@ -108,22 +113,35 @@ end
 -- The comment's type in a format, or nothing if it has none.
 local function tag(c, format) return c.type and format:format(c.type) or "" end
 
+local updates = {} -- what changed since you last looked: { file, first, last }
+
 local function status(st)
   if not st then return "" end
   local n = ("%d comment%s"):format(#st.comments, #st.comments == 1 and "" or "s")
   if not st.head_sha then return ("[%s · %s]"):format(n, st.target or "") end
-  return ("[REVIEW · %s · R%d · %s]"):format(n, st.round or 1, st.title or st.target or "?")
+  local new = #updates > 0 and (" · %d updated"):format(#updates) or ""
+  return ("[REVIEW · %s · R%d · %s%s]"):format(n, st.round or 1, st.title or st.target or "?", new)
 end
 
 -- ============================================================================
 -- 2. Display: comments at the end of their line, status in the winbar
 -- ============================================================================
 
+local update_ns = vim.api.nvim_create_namespace("nixcfg_review_updates")
+
 local function draw(buf, st)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  vim.api.nvim_buf_clear_namespace(buf, update_ns, 0, -1)
   marks[buf] = nil
-  local file = st and #st.comments > 0 and rel_path(buf)
+  local file = st and (#st.comments > 0 or #updates > 0) and rel_path(buf)
   if not file then return end
+  for _, u in ipairs(updates) do
+    if u.file == file then
+      for line = u.first, math.min(u.last, vim.api.nvim_buf_line_count(buf)) do
+        vim.api.nvim_buf_set_extmark(buf, update_ns, line - 1, 0, { number_hl_group = "ReviewUpdated", priority = 200 })
+      end
+    end
+  end
   marks[buf] = {}
   local count = vim.api.nvim_buf_line_count(buf)
   for _, c in ipairs(st.comments) do
@@ -150,6 +168,8 @@ local function is_diff_tab(tab)
   end
   return false
 end
+
+vim.api.nvim_set_hl(0, "ReviewUpdated", { fg = "#fdf6e3", bg = "#268bd2", bold = true, default = true })
 
 local bar_start = "%#DiagnosticWarn#%<["
 
@@ -438,6 +458,7 @@ end
 
 local function finish_round(st, msg)
   st.prev_head_sha = st.head_sha
+  st.seen_head_sha, updates = nil, {} -- mark what comes in answer to these
   st.round = (st.round or 1) + 1
   st.comments = {}
   save_state(st)
@@ -692,6 +713,188 @@ vim.api.nvim_create_autocmd("TabEnter", {
   end),
 })
 
+-- ============================================================================
+-- 6. Updates: an open review follows the agent's commits
+-- ============================================================================
+
+-- The changed places between two versions, by their lines in the second.
+local function changes(from, to)
+  local out, file = {}, nil
+  local text = run({
+    "git", "-C", repo().root, "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff",
+    "--src-prefix=a/", "--dst-prefix=b/", from, to,
+  })
+  for line in vim.gsplit(text or "", "\n", { plain = true }) do
+    file = line:match("^%+%+%+ b/([^\t]*)") or file
+    local first, count = line:match("^@@ %-%d+,?%d* %+(%d+),?(%d*) @@")
+    if first and file then
+      first, count = math.max(1, tonumber(first)), tonumber(count) or 1
+      table.insert(out, { file = file, first = first, last = first + math.max(count, 1) - 1 })
+    end
+  end
+  return out
+end
+
+-- Loads the new versions of open files, with every window still on the same code.
+local function reload_files()
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local name = vim.api.nvim_buf_get_name(buf)
+    if vim.api.nvim_buf_is_loaded(buf) and rel_path(buf) and not vim.bo[buf].modified and vim.fn.filereadable(name) == 1 then
+      local old, views = vim.api.nvim_buf_get_lines(buf, 0, -1, false), {}
+      for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+        views[win] = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+      end
+      vim.bo[buf].autoread = true
+      vim.cmd("silent! checktime " .. buf)
+      local new = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      if not vim.deep_equal(old, new) then
+        local hunks = vim.text.diff(table.concat(old, "\n") .. "\n", table.concat(new, "\n") .. "\n", { result_type = "indices" })
+        local function moved(line)
+          local to = line
+          for _, h in ipairs(hunks) do
+            local at, n, new_n = h[1], h[2], h[4]
+            if n > 0 and line >= at and line < at + n then return h[3] end
+            if line >= at + math.max(n, 1) then to = to + new_n - n end
+          end
+          return to
+        end
+        for win, view in pairs(views) do
+          local above = view.lnum - view.topline
+          view.lnum = math.max(1, math.min(moved(view.lnum), #new))
+          view.topline = math.max(1, view.lnum - above)
+          vim.api.nvim_win_call(win, function() vim.fn.winrestview(view) end)
+        end
+      end
+    end
+  end
+end
+
+local shown -- head and base that are on screen
+local waiting -- an update that could not be applied yet, so it is said once
+
+local function show_update(st)
+  local before = shown.head
+  shown = { head = st.head_sha, base = st.base_sha }
+  updates = changes(st.seen_head_sha or before, st.head_sha)
+  reload_files()
+  if diff.layout == "split" then
+    diff.path = nil -- the version before the changes may be another one now
+    show_split()
+  end
+  M.refresh()
+  pcall(function() require("gitsigns").refresh() end)
+  pcall(function() require("neo-tree.sources.manager").refresh("git_status") end)
+  local files, seen = {}, {}
+  for _, c in ipairs(changes(before, st.head_sha)) do
+    if not seen[c.file] then table.insert(files, vim.fs.basename(c.file)) end
+    seen[c.file] = true
+  end
+  info(("The agent updated %s. Space n u goes through the changes."):format(#files > 0 and #files <= 4 and table.concat(files, ", ") or #files .. " files"))
+end
+
+local function apply_update(st, head)
+  if waiting == head then return end
+  local unsaved = {}
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].modified then
+      local path = rel_path(buf)
+      if path then unsaved[path] = true end
+    end
+  end
+  for _, c in ipairs(next(unsaved) and changes(st.head_sha, head) or {}) do
+    if unsaved[c.file] then
+      waiting = head
+      warn("The agent changed " .. c.file .. ", where you have unsaved changes. Save or undo them, then run :ReviewUpdate.")
+      return
+    end
+  end
+  load_state() -- stores where the comments are now
+  local _, err = run({ "review", "update" })
+  if err then
+    waiting = head
+    warn("The agent has a new version, but " .. err:gsub("^review: ", "") .. "\n:ReviewUpdate tries again.")
+    return
+  end
+  waiting = nil
+  local new = load_state()
+  if new and new.head_sha ~= shown.head then show_update(new) end
+end
+
+function M.check_for_update()
+  local st = read_state()
+  if not st or not st.head_sha then
+    shown, updates = nil, {}
+    return
+  end
+  if not shown then
+    shown = { head = st.head_sha, base = st.base_sha }
+    updates = st.seen_head_sha and changes(st.seen_head_sha, st.head_sha) or {}
+    M.refresh()
+  end
+  -- Not while you type, or are in a prompt or a list.
+  if vim.api.nvim_get_mode().mode ~= "n" or vim.api.nvim_win_get_config(0).relative ~= "" then return end
+  if st.head_sha ~= shown.head then -- updated from outside, such as the board
+    show_update(load_state())
+    return
+  end
+  if st.kind == "pr" then return end -- that needs the network: :ReviewUpdate
+  vim.system({ "git", "-C", repo().root, "rev-parse", "--verify", "--quiet", "refs/heads/" .. st.target .. "^{commit}" }, { text = true }, vim.schedule_wrap(function(res)
+    local head = vim.trim(res.stdout or "")
+    if res.code == 0 and head ~= "" and shown and head ~= shown.head and vim.api.nvim_get_mode().mode == "n" then apply_update(st, head) end
+  end))
+end
+
+if #vim.api.nvim_list_uis() > 0 or not vim.list_contains(vim.v.argv, "--headless") then
+  local busy = false
+  vim.uv.new_timer():start(500, 2000, vim.schedule_wrap(function()
+    if busy then return end
+    busy = true
+    pcall(M.check_for_update)
+    busy = false
+  end))
+end
+
+vim.api.nvim_create_user_command("ReviewUpdate", function()
+  local st = read_state()
+  if not st or not st.head_sha then return info("No active review.") end
+  waiting = nil
+  shown = shown or { head = st.head_sha, base = st.base_sha }
+  apply_update(st, "newest")
+  waiting = nil
+  local now = read_state()
+  if now and now.head_sha == st.head_sha then info("Nothing new.") end
+end, { desc = "Get the newest version of what is reviewed" })
+
+local function mark_seen()
+  local st = load_state()
+  if not st or #updates == 0 then
+    info("Nothing is marked as updated.")
+    return
+  end
+  st.seen_head_sha, updates = nil, {}
+  save_state(st)
+  M.refresh(st)
+end
+
+local function jump_update(dir)
+  if #updates == 0 then
+    info("Nothing is marked as updated.")
+    return
+  end
+  local file, line = rel_path(0) or "", vim.fn.line(".")
+  local target = dir > 0 and updates[1] or updates[#updates]
+  for i = dir > 0 and 1 or #updates, dir > 0 and #updates or 1, dir do
+    local u = updates[i]
+    local beyond
+    if dir > 0 then beyond = before(file, line, u.file, u.first) else beyond = before(u.file, u.first, file, line) end
+    if beyond then
+      target = u
+      break
+    end
+  end
+  open_at(target.file, target.first)
+end
+
 -- `review` starts nvim with this.
 vim.api.nvim_create_user_command("ReviewStart", function()
   local function open() vim.schedule(function() vim.cmd("Neotree git_status left") end) end
@@ -724,13 +927,14 @@ end, { desc = "Review: comment on the selected lines" })
 map("n", "<leader>Rx", remove_comment, { desc = "Review: remove comment on this line" })
 map("n", "<leader>Rl", list_comments, { desc = "Review: list and jump to pending comments" })
 map("n", "<leader>Rs", send, { desc = "Review: send comments (agent's Rex block or GitHub PR)" })
+map("n", "<leader>Ru", mark_seen, { desc = "Review: the updates are read, clear their marks" })
 map("n", "<leader>Ri", function()
   local st = load_state()
   info(st and status(st) or "No active review (run `review <branch>` or `review pr <num>`).")
 end, { desc = "Review: show status" })
 
 -- ============================================================================
--- 6. Reading motions (always active)
+-- 7. Reading motions (always active)
 -- ============================================================================
 
 -- Keep the caller visible beside the definition.
@@ -798,6 +1002,7 @@ local jumps = {
     if not ok then info((err:gsub("^.-(E%d+:)", "%1"))) end
   end,
   comment = jump_comment,
+  update = jump_update,
 }
 local last_jump = "hunk"
 
@@ -806,6 +1011,7 @@ for key, jump in pairs({
   e = { "diag", "diagnostic" },
   q = { "qf", "quickfix entry" },
   r = { "comment", "review comment" },
+  u = { "update", "place the agent updated" },
 }) do
   map("n", "<leader>n" .. key, function()
     last_jump = jump[1]

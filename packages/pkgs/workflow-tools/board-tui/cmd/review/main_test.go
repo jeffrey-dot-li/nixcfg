@@ -403,6 +403,75 @@ func TestDelta(t *testing.T) {
 	r.clean("work")
 }
 
+func TestUpdateKeepsTheReviewersWork(t *testing.T) {
+	r := newRepo(t)
+	agent := &repo{t, filepath.Join(r.dir, "..", "agent"), r.bin}
+	r.git("worktree", "add", "-q", agent.dir, "feat")
+	agent.write("notes.txt", "1\n2\n3\n4\n5\n")
+	agent.write("mine.txt", "a\n")
+	agent.commit("files to review")
+	r.review("feat", "--no-nvim")
+	if out := r.review("update"); !strings.Contains(out, "Nothing new") {
+		t.Error(out)
+	}
+	first := r.git("rev-parse", "feat")
+	r.write("mine.txt", "a\nmy edit\n")
+	r.write("scratch.txt", "mine\n")
+	r.editState(func(st *ReviewState) {
+		st.Comments = json.RawMessage(`[{"id":"1","file":"notes.txt","start_line":4,"end_line":5,"text":"x"},{"id":"2","file":"notes.txt","start_line":1,"end_line":1,"text":"y"}]`)
+	})
+
+	// Two lines more above line 4.
+	agent.write("notes.txt", "1\n2\nnew\nnew\n3\n4\n5\n")
+	agent.write("later.txt", "later\n")
+	agent.commit("fix")
+	r.review("update")
+	r.eq("update", r.read("notes.txt"), "1\n2\nnew\nnew\n3\n4\n5\n")
+	r.eq("a new file", r.read("later.txt"), "later\n")
+	r.eq("my edit", r.read("mine.txt"), "a\nmy edit\n")
+	r.eq("my file", r.read("scratch.txt"), "mine\n")
+	r.eq("tree besides that", r.git("diff", "--name-only", "feat", "--"), "mine.txt")
+	r.editState(func(st *ReviewState) {
+		var got []struct {
+			Start int `json:"start_line"`
+			End   int `json:"end_line"`
+		}
+		if err := json.Unmarshal(st.Comments, &got); err != nil || got[0].Start != 6 || got[0].End != 7 || got[1].Start != 1 {
+			t.Errorf("comments are at %+v (%v), want 6-7 and 1", got, err)
+		}
+		if st.SeenSHA != first {
+			t.Errorf("seen is %s, want the first version %s", st.SeenSHA, first)
+		}
+	})
+
+	// An update of the file I edited is refused, and leaves everything alone.
+	agent.write("mine.txt", "theirs\n")
+	agent.commit("same file")
+	before := r.git("status", "--porcelain")
+	r.refused("not updated", "update")
+	r.eq("status", r.git("status", "--porcelain"), before)
+	r.eq("my edit", r.read("mine.txt"), "a\nmy edit\n")
+	r.review("done", "--discard-comments")
+	if out := r.git("stash", "show", "--include-untracked", "--name-only", "stash@{0}"); !strings.Contains(out, "mine.txt") || !strings.Contains(out, "scratch.txt") {
+		t.Errorf("stash has %s", out)
+	}
+	r.git("stash", "drop", "-q")
+	r.clean("work")
+
+	// Opening it again from the board updates it too, with unsent comments.
+	r.review("feat", "--no-nvim")
+	r.editState(func(st *ReviewState) {
+		st.Comments = json.RawMessage(`[{"id":"1","file":"notes.txt","start_line":1,"end_line":1,"text":"x"}]`)
+	})
+	agent.write("later.txt", "later still\n")
+	agent.commit("more")
+	r.review("feat", "--continue", "--no-switch", "--no-nvim")
+	r.eq("reopened", r.read("later.txt"), "later still\n")
+	r.review("done", "--discard-comments")
+	r.git("worktree", "remove", "--force", agent.dir)
+	r.clean("work")
+}
+
 func TestDeltaAfterRebaseShowsOnlyTheAuthorsChanges(t *testing.T) {
 	r := newRepo(t)
 	r.git("switch", "-q", "-c", "clean", "main~1")
