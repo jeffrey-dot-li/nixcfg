@@ -7,7 +7,6 @@ exact same JSON store (`~/.local/state/board/board.json`).
 """
 
 import argparse
-import curses
 import json
 import os
 import re
@@ -325,114 +324,23 @@ def cmd_sessions(args):
 
 
 # ---------------------------------------------------------------------------
-# Interactive TUI (`board tui [--inbox]`) — works in any Rex pane/floating layer
+# Manager launcher (`board manager`) & Go Bubbletea TUI (`board tui`)
 # ---------------------------------------------------------------------------
 
+BOARD_MANAGER_SKILL = "@boardManagerSkill@"
+
+
+def cmd_manager(_args):
+    session_file = board_path().parent / "manager-session.jsonl"
+    cmd = ["pi", "--session", str(session_file), "--name", "Board Manager"]
+    if BOARD_MANAGER_SKILL and Path(BOARD_MANAGER_SKILL).exists():
+        cmd += ["--append-system-prompt", BOARD_MANAGER_SKILL]
+    os.execvp("pi", cmd)
+
+
 def run_tui(inbox_only: bool = False):
-    def _main(stdscr):
-        curses.curs_set(0)
-        curses.mousemask(curses.ALL_MOUSE_EVENTS)
-        stdscr.nodelay(False)
-        show_more = False
-        sub_view = "corral"  # corral | sessions
-        sel_col = 0
-        sel_row = 0
-        cached_sessions = None
-
-        while True:
-            stdscr.erase()
-            h, w = stdscr.getmaxyx()
-            data = load_board()
-
-            if sub_view == "sessions":
-                if cached_sessions is None:
-                    cached_sessions = scan_sessions(days=30)
-                hdr = " SESSIONS MAP (Lazy <=30d) | [S] <- Board  [r] Refresh  [q] Quit "
-                stdscr.addnstr(0, 0, hdr.ljust(w), w - 1, curses.A_REVERSE)
-                y = 2
-                by_repo: dict[str, list[dict]] = {}
-                for s in cached_sessions:
-                    by_repo.setdefault(s["repo"], []).append(s)
-                for repo, slist in by_repo.items():
-                    if y >= h - 1:
-                        break
-                    stdscr.addnstr(y, 1, f"=== {repo} ({len(slist)}) ===", w - 2, curses.A_BOLD)
-                    y += 1
-                    for s in slist[:6]:
-                        if y >= h - 1:
-                            break
-                        stdscr.addnstr(y, 3, f"[{s['bucket']:<5}] {s['title']}", w - 4)
-                        y += 1
-                ch = stdscr.getch()
-                if ch in (ord("q"), 27):
-                    break
-                elif ch in (ord("s"), ord("S")):
-                    sub_view = "corral"
-                elif ch == ord("r"):
-                    cached_sessions = scan_sessions(days=30)
-                continue
-
-            cols = ["inbox"] if inbox_only else (list(VALID_COLS) if show_more else ["active", "inbox", "blocked"])
-            sel_col = max(0, min(sel_col, len(cols) - 1))
-            hdr = (
-                " INBOX (ON ME) | [Enter] Focus/Wake  [d] Done  [q] Close "
-                if inbox_only
-                else f" CORRAL BOARD | [M] {'Less' if show_more else 'More'}  [S] Sessions Map  [Enter] Focus/Wake  [z] Sleep  [r] Refresh  [q] Quit "
-            )
-            stdscr.addnstr(0, 0, hdr.ljust(w), w - 1, curses.A_REVERSE)
-
-            col_w = max(20, (w - 2) // len(cols))
-            col_cards = []
-            for ci, cname in enumerate(cols):
-                cards = [c for c in data["cards"] if c["col"] == cname]
-                cards.sort(key=lambda c: VALID_PRIOS.index(c.get("priority", "P2")))
-                col_cards.append(cards)
-                x = 1 + ci * col_w
-                title = f" {cname.upper()} ({len(cards)}) "
-                attr = curses.A_BOLD | (curses.A_UNDERLINE if ci == sel_col else 0)
-                stdscr.addnstr(2, x, title[: col_w - 2], col_w - 2, attr)
-                for ri, c in enumerate(cards):
-                    y = 4 + ri * 3
-                    if y + 1 >= h:
-                        break
-                    is_sel = (ci == sel_col and ri == sel_row)
-                    line1 = f"{c['priority']} {'zZ' if c.get('sleeping') else '* '} {c['title']}"
-                    line2 = f"   {c.get('repo','')} {c.get('branch','')} ({age_str(c.get('updated_at'))})"
-                    stdscr.addnstr(y, x, line1[: col_w - 2], col_w - 2, curses.A_REVERSE if is_sel else 0)
-                    stdscr.addnstr(y + 1, x, line2[: col_w - 2], col_w - 2, curses.A_DIM)
-
-            cur_list = col_cards[sel_col]
-            sel_row = max(0, min(sel_row, max(0, len(cur_list) - 1)))
-
-            ch = stdscr.getch()
-            if ch in (ord("q"), 27):
-                break
-            elif ch in (ord("h"), curses.KEY_LEFT):
-                sel_col = max(0, sel_col - 1); sel_row = 0
-            elif ch in (ord("l"), curses.KEY_RIGHT):
-                sel_col = min(len(cols) - 1, sel_col + 1); sel_row = 0
-            elif ch in (ord("j"), curses.KEY_DOWN):
-                sel_row = min(max(0, len(cur_list) - 1), sel_row + 1)
-            elif ch in (ord("k"), curses.KEY_UP):
-                sel_row = max(0, sel_row - 1)
-            elif not inbox_only and ch in (ord("m"), ord("M")):
-                show_more = not show_more
-            elif not inbox_only and ch in (ord("s"), ord("S")):
-                sub_view = "sessions"
-            elif ch in (10, 13, curses.KEY_ENTER) and cur_list:
-                card = cur_list[sel_row]
-                curses.endwin()
-                run(["board", "focus", card["id"]])
-                if inbox_only:
-                    break
-            elif ch == ord("z") and cur_list:
-                card = cur_list[sel_row]
-                run(["board", "sleep", card["id"]])
-            elif ch == ord("d") and cur_list:
-                card = cur_list[sel_row]
-                run(["board", "move", card["id"], "done"])
-
-    curses.wrapper(_main)
+    cmd = ["board-tui", "--inbox"] if inbox_only else ["board-tui"]
+    os.execvp("board-tui", cmd)
 
 
 def main():
@@ -503,6 +411,9 @@ def main():
     tu = sub.add_parser("tui")
     tu.add_argument("--inbox", action="store_true")
     tu.set_defaults(fn=lambda a: run_tui(inbox_only=a.inbox))
+
+    mg = sub.add_parser("manager")
+    mg.set_defaults(fn=cmd_manager)
 
     args = p.parse_args()
     args.fn(args)

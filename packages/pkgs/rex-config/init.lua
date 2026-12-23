@@ -40,8 +40,8 @@ rex.bind("cmd+shift+v", "image_paste")
 -- Workflow Actions (Board + Manager, Pull-Only Inbox Layer, Sidecar, Nvim Split)
 -- ============================================================================
 
--- Open the 2-block native Rex "Board + Manager" window: Corral Board on left,
--- plain `pi` (with board-manager skill) on right.
+-- Open the 2-block native Rex "Board + Manager" window: compiled Go Bubbletea
+-- Corral Board on left, named & persistent `board manager` Pi session on right.
 rex.action{
   name = "board_workspace",
   title = "Open Board + Manager Window",
@@ -49,8 +49,8 @@ rex.action{
     rex.session.new_window{
       label = "Board + Manager",
       layout = rex.layout.horizontal(0.68,
-        rex.layout.block{ flavor = "com.superlogical.terminal.shell", options = { command = { "board", "tui" } } },
-        rex.layout.block{ flavor = "com.superlogical.terminal.shell", options = { command = { "pi" } } }
+        rex.layout.block{ flavor = "com.superlogical.terminal.shell", options = { command = { "board-tui" } } },
+        rex.layout.block{ flavor = "com.superlogical.terminal.shell", options = { command = { "board", "manager" } } }
       ),
     }
   end,
@@ -75,7 +75,7 @@ rex.action{
     rex.session.new_layer{
       layout = rex.layout.block{
         flavor = "com.superlogical.terminal.shell",
-        options = { command = { "board", "tui", "--inbox" } },
+        options = { command = { "board-tui", "--inbox" } },
       },
     }
   end,
