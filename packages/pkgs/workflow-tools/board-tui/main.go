@@ -77,6 +77,7 @@ type model struct {
 	inboxOnly     bool
 	showMore      bool
 	sessionsView  bool
+	loadedOlder   bool
 	addingTodo    bool
 	todoInput     textinput.Model
 	cards         []Card
@@ -84,6 +85,8 @@ type model struct {
 	sessionsReady bool
 	selCol        int
 	selRow        int
+	sessCol       int
+	sessRow       int
 	width         int
 	height        int
 	status        string
@@ -151,15 +154,29 @@ func tickCmd() tea.Cmd {
 	return tea.Tick(2*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
-func fetchSessionsCmd() tea.Cmd {
+func fetchSessionsCmd(days int) tea.Cmd {
 	return func() tea.Msg {
-		out, err := exec.Command("board", "sessions", "--days", "30", "--json").Output()
+		out, err := exec.Command("board", "sessions", "--days", fmt.Sprintf("%d", days), "--json").Output()
 		if err != nil {
 			return sessionsLoadedMsg(nil)
 		}
 		var items []SessionItem
 		_ = json.Unmarshal(out, &items)
 		return sessionsLoadedMsg(items)
+	}
+}
+
+func openSessionInRexCmd(s SessionItem) tea.Cmd {
+	return func() tea.Msg {
+		label := fmt.Sprintf("[%s] %s", s.Repo, s.Title)
+		if len(label) > 42 {
+			label = label[:41] + "…"
+		}
+		out, err := exec.Command("rex", "window", "new", label, "--", "pi", "--session", s.Path).CombinedOutput()
+		if err != nil {
+			return statusMsg("rex error: " + strings.TrimSpace(string(out)))
+		}
+		return statusMsg("Opened session in Rex: " + s.Repo)
 	}
 }
 
@@ -233,6 +250,55 @@ func (m *model) clampSelection() {
 	}
 }
 
+func (m model) sessionBuckets() []string {
+	if m.loadedOlder {
+		return []string{"today", "1-3d", "4-7d", "8-30d", "1m+"}
+	}
+	return []string{"today", "1-3d", "4-7d", "8-30d"}
+}
+
+func (m model) sessionsInBucket(bucket string) []SessionItem {
+	var out []SessionItem
+	for _, s := range m.sessions {
+		if s.Bucket == bucket {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (m *model) clampSessionSel() {
+	buckets := m.sessionBuckets()
+	if m.sessCol >= len(buckets) {
+		m.sessCol = len(buckets) - 1
+	}
+	if m.sessCol < 0 {
+		m.sessCol = 0
+	}
+	list := m.sessionsInBucket(buckets[m.sessCol])
+	if len(list) == 0 {
+		m.sessRow = 0
+	} else if m.sessRow >= len(list) {
+		m.sessRow = len(list) - 1
+	}
+	if m.sessRow < 0 {
+		m.sessRow = 0
+	}
+}
+
+func (m model) selectedSession() *SessionItem {
+	buckets := m.sessionBuckets()
+	if m.sessCol < 0 || m.sessCol >= len(buckets) {
+		return nil
+	}
+	list := m.sessionsInBucket(buckets[m.sessCol])
+	if m.sessRow < 0 || m.sessRow >= len(list) {
+		return nil
+	}
+	s := list[m.sessRow]
+	return &s
+}
+
 func (m model) selectedCard() *Card {
 	cols := m.visibleCols()
 	if m.selCol < 0 || m.selCol >= len(cols) {
@@ -261,6 +327,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sessionsLoadedMsg:
 		m.sessions = msg
 		m.sessionsReady = true
+		m.clampSessionSel()
 		return m, nil
 
 	case statusMsg:
@@ -283,7 +350,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if msg.X >= m.width-20 {
 					m.sessionsView = !m.sessionsView
 					if m.sessionsView && !m.sessionsReady {
-						return m, fetchSessionsCmd()
+						return m, fetchSessionsCmd(30)
 					}
 					return m, nil
 				}
@@ -343,7 +410,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cards = loadCards()
 			m.clampSelection()
 			if m.sessionsView {
-				return m, fetchSessionsCmd()
+				days := 30
+				if m.loadedOlder {
+					days = 0
+				}
+				return m, fetchSessionsCmd(days)
 			}
 			m.status = "Refreshed."
 			return m, nil
@@ -352,41 +423,74 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.showMore = !m.showMore
 				m.clampSelection()
 			}
+		case "o", "O":
+			if m.sessionsView {
+				m.loadedOlder = !m.loadedOlder
+				m.sessionsReady = false
+				days := 30
+				if m.loadedOlder {
+					days = 0
+				}
+				return m, fetchSessionsCmd(days)
+			}
 		case "s", "S":
 			if !m.inboxOnly {
 				m.sessionsView = !m.sessionsView
 				if m.sessionsView && !m.sessionsReady {
-					return m, fetchSessionsCmd()
+					return m, fetchSessionsCmd(30)
 				}
 			}
 		case "n", "N":
-			if !m.inboxOnly {
+			if !m.inboxOnly && !m.sessionsView {
 				m.addingTodo = true
 				m.todoInput.Focus()
 				return m, textinput.Blink
 			}
 		case "left", "h":
-			if !m.sessionsView && m.selCol > 0 {
+			if m.sessionsView {
+				if m.sessCol > 0 {
+					m.sessCol--
+					m.clampSessionSel()
+				}
+			} else if m.selCol > 0 {
 				m.selCol--
 				m.clampSelection()
 			}
 		case "right", "l", "tab":
-			if !m.sessionsView {
+			if m.sessionsView {
+				buckets := m.sessionBuckets()
+				m.sessCol = (m.sessCol + 1) % len(buckets)
+				m.clampSessionSel()
+			} else {
 				cols := m.visibleCols()
 				m.selCol = (m.selCol + 1) % len(cols)
 				m.clampSelection()
 			}
 		case "down", "j":
-			if !m.sessionsView {
+			if m.sessionsView {
+				m.sessRow++
+				m.clampSessionSel()
+			} else {
 				m.selRow++
 				m.clampSelection()
 			}
 		case "up", "k":
-			if !m.sessionsView && m.selRow > 0 {
+			if m.sessionsView {
+				if m.sessRow > 0 {
+					m.sessRow--
+					m.clampSessionSel()
+				}
+			} else if m.selRow > 0 {
 				m.selRow--
 				m.clampSelection()
 			}
 		case "enter":
+			if m.sessionsView {
+				if s := m.selectedSession(); s != nil {
+					return m, openSessionInRexCmd(*s)
+				}
+				return m, nil
+			}
 			if c := m.selectedCard(); c != nil {
 				if c.Col == "todo" {
 					return m, runBoardCmd("start", c.ID)
@@ -578,14 +682,15 @@ func (m model) renderBoardView() string {
 
 func (m model) renderSessionsView() string {
 	if !m.sessionsReady {
-		return lipgloss.NewStyle().Foreground(colText).Padding(2, 2).Render("Loading Pi sessions (mtime <= 30d)...")
+		return lipgloss.NewStyle().Foreground(colText).Padding(2, 2).Render("Loading Pi sessions...")
 	}
-	buckets := []string{"today", "1-3d", "4-7d", "8-30d"}
+	buckets := m.sessionBuckets()
 	bucketLabels := map[string]string{
-		"today": "Active / Today",
-		"1-3d":  "Dormant 1-3d",
-		"4-7d":  "Dormant 4-7d",
-		"8-30d": "8-30 Days",
+		"today": "Today (<24h)",
+		"1-3d":  "1–3 Days",
+		"4-7d":  "4–7 Days",
+		"8-30d": "8–30 Days",
+		"1m+":   "1 Month+",
 	}
 	byRepo := map[string]map[string][]SessionItem{}
 	var repos []string
@@ -598,48 +703,74 @@ func (m model) renderSessionsView() string {
 	}
 	sort.Strings(repos)
 	if len(repos) == 0 {
-		return lipgloss.NewStyle().Foreground(colMuted).Padding(2, 2).Render("No Pi sessions found in last 30 days.")
+		return lipgloss.NewStyle().Foreground(colMuted).Padding(2, 2).Render("No Pi sessions found in last 30 days (press [O] to load 1m+).")
 	}
 
-	repoW := 16
-	cellW := max(18, (m.width-repoW-6)/len(buckets))
+	sel := m.selectedSession()
+	repoW := 14
+	gutters := len(buckets)
+	outerCellW := max(14, (m.width-repoW-gutters)/len(buckets))
+	innerCellW := max(12, outerCellW-2)
+
 	hdrCells := []string{lipgloss.NewStyle().Bold(true).Background(colTopbar).Foreground(colBrown).Width(repoW).Padding(0, 1).Render("REPO")}
-	for _, b := range buckets {
-		hdrCells = append(hdrCells, lipgloss.NewStyle().Bold(true).Background(colTopbar).Foreground(colBrown).Width(cellW).Padding(0, 1).Render(bucketLabels[b]))
+	for bi, b := range buckets {
+		st := lipgloss.NewStyle().Bold(true).Background(colTopbar).Foreground(colBrown).Width(outerCellW).Padding(0, 1)
+		if bi == m.sessCol {
+			st = st.Foreground(colGold).Underline(true)
+		}
+		hdrCells = append(hdrCells, " ", st.Render(bucketLabels[b]))
 	}
 	rows := []string{lipgloss.JoinHorizontal(lipgloss.Top, hdrCells...)}
 
-	for _, r := range repos {
-		cells := []string{lipgloss.NewStyle().Bold(true).Background(colElev).Foreground(colBrown).Width(repoW).Padding(0, 1).Render(r)}
-		for _, b := range buckets {
+	maxRepos := max(1, (m.height-5)/5)
+	for ri, r := range repos {
+		if ri >= maxRepos {
+			rows = append(rows, lipgloss.NewStyle().Foreground(colMuted).Padding(0, 1).Render(fmt.Sprintf("+%d more repos...", len(repos)-ri)))
+			break
+		}
+		rLbl := r
+		if len(rLbl) > repoW-2 {
+			rLbl = rLbl[:repoW-3] + "…"
+		}
+		cells := []string{lipgloss.NewStyle().Bold(true).Background(colElev).Foreground(colBrown).Width(repoW).Padding(0, 1).Render(rLbl)}
+		for bi, b := range buckets {
 			items := byRepo[r][b]
 			var lines []string
 			for i, it := range items {
 				if i >= 3 {
-					lines = append(lines, lipgloss.NewStyle().Foreground(colMuted).Render(fmt.Sprintf("+%d more", len(items)-i)))
+					lines = append(lines, lipgloss.NewStyle().Background(colCard).Foreground(colMuted).Render(fmt.Sprintf("+%d more", len(items)-i)))
 					break
 				}
 				t := it.Title
-				if len(t) > cellW-4 {
-					t = t[:cellW-5] + "…"
+				if len(t) > innerCellW-4 {
+					t = t[:innerCellW-5] + "…"
 				}
-				lines = append(lines, "• "+t)
+				isSel := sel != nil && sel.ID == it.ID && bi == m.sessCol
+				if isSel {
+					lines = append(lines, lipgloss.NewStyle().Background(colSelected).Foreground(colStrong).Bold(true).Width(innerCellW-2).Render("▸ "+t))
+				} else {
+					lines = append(lines, lipgloss.NewStyle().Background(colCard).Foreground(colStrong).Width(innerCellW-2).Render("• "+t))
+				}
 			}
 			if len(lines) == 0 {
-				lines = append(lines, lipgloss.NewStyle().Foreground(colMuted).Render("—"))
+				lines = append(lines, lipgloss.NewStyle().Background(colCard).Foreground(colMuted).Render("—"))
 			}
-			cells = append(cells, lipgloss.NewStyle().
+			borderC := colBorder
+			if bi == m.sessCol {
+				borderC = colGold
+			}
+			cells = append(cells, " ", lipgloss.NewStyle().
 				Background(colCard).
-				Foreground(colStrong).
-				Border(lipgloss.NormalBorder()).
-				BorderForeground(colBorder).
-				Width(cellW - 2).
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(borderC).
+				BorderBackground(colBg).
+				Width(innerCellW).
 				Padding(0, 1).
 				Render(strings.Join(lines, "\n")))
 		}
 		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cells...))
 	}
-	return lipgloss.NewStyle().Padding(1, 1).Render(strings.Join(rows, "\n"))
+	return lipgloss.NewStyle().Height(max(6, m.height-2)).MaxHeight(max(6, m.height-2)).Render(strings.Join(rows, "\n"))
 }
 
 func (m model) View() string {
@@ -663,6 +794,9 @@ func (m model) View() string {
 	}
 
 	foot := " h/j/k/l · [Enter] Focus/Start · [z] Sleep · [i] Inbox · [b] Blocked · [d] Done · [q] Quit"
+	if m.sessionsView {
+		foot = " h/l column · j/k session · [Enter] Resume in Rex Window · [O] Toggle 1m+ · [S] ← Board · [q] Quit"
+	}
 	if m.status != "" {
 		foot = " " + m.status + "  | " + foot
 	}
