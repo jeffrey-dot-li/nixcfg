@@ -8,7 +8,7 @@ import library, { libraryRoot, skillDirectories } from "../extensions/library.ts
 const root = mkdtempSync(join(tmpdir(), "library-"));
 try {
 	assert.equal(libraryRoot({ PI_LIBRARY: "~/x" }), join(homedir(), "x"));
-	assert.equal(libraryRoot({ XDG_CONFIG_HOME: "/c" }), "/c/library");
+	assert.equal(libraryRoot({ XDG_DATA_HOME: "/c" }), "/c/library");
 
 	const run = async () => {
 		process.env.PI_LIBRARY = root;

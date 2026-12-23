@@ -493,17 +493,23 @@ agent-summary line in compact mode, where the row already shows the counts.
 ## Library
 
 `library.ts` gives every session the same project knowledge, whatever directory
-it starts in. The contents are private and never belong in this repository.
-Link a directory (or set `PI_LIBRARY`), then restart Pi:
+it starts in. This repository has the machinery only: which library a machine
+uses, and what is in it, is private. It is a plain directory,
+`~/.local/share/library` (or `PI_LIBRARY`); keeping it in git is optional.
 
 ```fish
-ln -s ~/path/to/private-repo ~/.config/library
+library init             # an empty one
+library init <git-url>   # or fetch yours on a new machine
+library status           # what sessions get from it, and what is missing
 ```
+
+Restart Pi after changing any of these:
 
 - `INDEX.md`: a short overview, added to the system prompt.
 - `skills/`: the library's own skills.
-- `skills.txt`: more skill directories, one per line, such as another repo's
-  `.cursor/skills`, which Pi does not search by itself.
+- `skills.txt`: skills in other repositories, one skill or folder per line. Only
+  what is listed is loaded, besides a repository's own `.agents/skills` when Pi
+  starts inside it.
 
 ## Agent message board (pi-messenger)
 

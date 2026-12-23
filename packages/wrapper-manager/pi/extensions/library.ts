@@ -8,7 +8,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  * directory it starts in. The library is a private directory of its own; this
  * public repository only knows how to read one. Without one, nothing happens.
  *
- *   ~/.config/library      link to the library (or set PI_LIBRARY)
+ *   ~/.local/share/library   made with `library init` (or set PI_LIBRARY)
  *     INDEX.md             short overview, added to the system prompt
  *     skills/              the library's own skills
  *     skills.txt           more skill directories, one per line: ~ is allowed,
@@ -19,7 +19,7 @@ function expand(path: string): string {
 }
 
 export function libraryRoot(env: NodeJS.ProcessEnv = process.env): string {
-	return expand(env.PI_LIBRARY || join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "library"));
+	return expand(env.PI_LIBRARY || join(env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "library"));
 }
 
 async function readOptional(path: string): Promise<string> {
