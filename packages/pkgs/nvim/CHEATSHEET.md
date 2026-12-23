@@ -85,15 +85,8 @@ Inline type hints: `:lua vim.lsp.inlay_hint.enable(true)` (`false` to hide).
 
 | Keys | Does |
 |---|---|
-| `Space R f` | Review Mode: toggle **Changed Files Tree** ↔ **Full Repo Tree** (edited files highlighted) |
-| `Space R d` / `Space R D` | Review Mode: toggle Diffview / open CodeDiff (VS Code diff engine) |
-| `Space R c` | Review Mode (normal/visual): add typed comment (`issue`/`suggestion`/`question`/`nit`) on any line |
-| `Space R l` / `Space R x` | Review Mode: list & jump to pending comments / remove comment on current line |
-| `Space R s` / `Space R i` | Review Mode: flush comment batch (`→ pi` Rex block or `→ gh` PR) / show review status |
-| `Space g d` | **Split + Go to definition** (keep caller & callee side-by-side) |
-| `Space f w` | **Stare at state**: grep symbol under cursor across repo (Telescope) |
-| `Space g S` | `git log -S <symbol>` pickaxe history (`Enter` opens commit in Diffview) |
-| `Ctrl-n` / `Ctrl-p` | **Universal Next / Prev** (repeats last nav: `Space n c` changes, `n e` diagnostics, `n q` quickfix, `n r` comments) |
+| `Ctrl-n` / `Ctrl-p` | Next / previous of whatever you last jumped to: `Space n c` changes in this file, `n e` diagnostics, `n q` quickfix, `n r` review comments |
+| `Space g S` | Commits that added or removed the symbol under the cursor (`git log -S`; `Enter` opens one in Diffview) |
 | `Space g g` | lazygit (stage, commit, push) |
 | `]c` / `[c` | Next / previous change in the file |
 | `Space h P` | Preview this change |
@@ -106,6 +99,36 @@ Inline type hints: `:lua vim.lsp.inlay_hint.enable(true)` (`false` to hide).
 | `:DiffviewFileHistory %` | This file's history |
 | `]x` / `[x` | Jump between merge conflicts |
 | `Space c o` / `c t` / `c b` / `c 0` | Take ours / theirs / both / none |
+
+## Reviewing (`review`)
+
+`review <branch>` or `review pr <number>` in a shell puts the branch into this
+checkout as uncommitted changes and opens Neovim on the changed files, so the
+tree, change markers, diff views, search and LSP all work on the real code.
+`review done` goes back to the branch you were on. Edits you made meanwhile
+are moved to a stash, which `review done` names.
+
+| Keys | Does |
+|---|---|
+| `Space R f` | Changed files ↔ full repo tree |
+| `Space R d` | Diffview side by side (again: close it) |
+| `Space R D` | CodeDiff, VS Code's diff engine |
+| `Space R c` | Comment on this line, or on the selected lines (`issue`/`suggestion`/`question`/`nit`). Any line of any file works; in a diff use the right-hand side |
+| `Space R l` / `Space n r` | List the comments / jump to the next one |
+| `Space R x` | Remove the comment on this line |
+| `Space R s` | Send all comments and finish the round |
+| `Space R i` | Show the review's status |
+| `Space g d` | Definition in a split, with the caller still visible |
+| `Space f w` | Every use of the symbol under the cursor (whole word, whole repo) |
+
+`Space R s` submits a PR review through `gh`, with comments outside the diff in
+the review's body. For a branch it pastes the comments into the agent's prompt
+(`review <branch> --agent-block <Rex block>`) without pressing Enter; with no
+block they go to the clipboard. The last batch is also in
+`.git/review-last-batch.md`. If sending fails, the comments stay.
+
+After a round, `review <branch> --delta` shows only what changed since.
+`review --help` lists the other options.
 
 ## lazygit (`Space g g`)
 
@@ -202,6 +225,7 @@ Rex keeps `Ctrl-Tab` / `Ctrl-Shift-Tab` for switching its own tabs; plain
 | `gz` + motion + char | Surround, e.g. `gziw"` puts quotes around a word |
 | `gzz` + char | Surround the line |
 | `gzd` + char / `gzr` + old + new | Delete / replace a surrounding pair |
+| `gb` | Multi-cursor: select the word (or selection), then `n` / `N` add the next / previous match, `q` skips one, `Esc` ends |
 | `gcc` / `gc` + motion | Toggle comment on a line / over a motion (`gc` in visual) |
 | `zM` / `zR` / `za` | Fold to the top level / open all / toggle one |
 | `Ctrl-u` / `Ctrl-d` | Smooth scroll half a page |

@@ -1,398 +1,661 @@
--- Matklad-aligned Code-Reading & Review Mode for Neovim
--- Works natively with `review` CLI (`packages/pkgs/workflow-tools/review.py`)
--- and `<git-dir>/review-state.json` (live working-tree git state via `git review`).
+-- Reading motions and Review Mode.
+--
+-- `review <branch>` / `review pr <n>` (packages/pkgs/workflow-tools/board-tui/cmd/review)
+-- shows a branch as uncommitted changes in this checkout and describes it in
+-- <git-dir>/review-state.json. This file adds batched comments to that state
+-- and sends them to the agent's Rex block or to the GitHub PR.
+--
+-- Tests: review_mode_test.lua.
 
 local M = {}
+_G.ReviewMode = M
 
+local map = vim.keymap.set
 local ns = vim.api.nvim_create_namespace("nixcfg_review_mode")
 
+local function info(msg) vim.notify(msg, vim.log.levels.INFO) end
+local function warn(msg) vim.notify(msg, vim.log.levels.WARN) end
+
+-- Runs a command; returns stdout, or nil and the error output.
+local function run(cmd, stdin)
+  local ok, res = pcall(function() return vim.system(cmd, { text = true, stdin = stdin }):wait() end)
+  if not ok then return nil, tostring(res) end
+  if res.code ~= 0 then return nil, vim.trim(res.stderr ~= "" and res.stderr or res.stdout) end
+  return res.stdout
+end
+
 -- ============================================================================
--- 1. Matklad Reading Motions (always active)
+-- 1. State
 -- ============================================================================
 
--- Split + Go-To-Definition: keep caller open beside callee (beats peek popups)
-vim.keymap.set("n", "<leader>gd", function()
-  vim.cmd("vsplit")
-  vim.lsp.buf.definition()
-end, { desc = "Split + Go to definition (matklad)" })
+local repos = {} -- cwd -> { root, state path, batch path }
 
--- Stare at State: grep symbol under cursor across the whole repo via Telescope
-vim.keymap.set("n", "<leader>fw", function()
-  local ok, builtin = pcall(require, "telescope.builtin")
-  if ok then
-    builtin.grep_string()
-  else
-    vim.cmd("grep " .. vim.fn.expand("<cword>"))
+local function repo()
+  local cwd = vim.fn.getcwd()
+  if not repos[cwd] then
+    local out = run({ "git", "rev-parse", "--show-toplevel", "--absolute-git-dir" })
+    local root, dir = (out or ""):match("^([^\n]+)\n([^\n]+)")
+    if not root then return nil end
+    repos[cwd] = { root = root, state = dir .. "/review-state.json", batch = dir .. "/review-last-batch.md" }
   end
-end, { desc = "Stare at state: grep symbol under cursor" })
+  return repos[cwd]
+end
 
--- Historical "why": git log -S <symbol> (pickaxe search) in a scratch split
-vim.keymap.set("n", "<leader>gS", function()
-  local word = vim.fn.expand("<cword>")
-  if word == "" then return end
-  local out = vim.fn.systemlist({ "git", "log", "-S", word, "--oneline", "-n", "40" })
-  if vim.v.shell_error ~= 0 or #out == 0 then
-    vim.notify("git log -S " .. word .. ": no matches", vim.log.levels.INFO)
+local function save_state(st)
+  local path = repo().state
+  if #st.comments == 0 and not st.head_sha then -- comments outside a review
+    os.remove(path)
     return
   end
-  vim.cmd("botright 14new")
-  local buf = vim.api.nvim_get_current_buf()
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].swapfile = false
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, out)
-  vim.bo[buf].modifiable = false
-  vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, silent = true })
-  vim.keymap.set("n", "<CR>", function()
-    local line = vim.api.nvim_get_current_line()
-    local sha = line:match("^(%x+)")
-    if sha then
-      vim.cmd("DiffviewOpen " .. sha .. "^!" )
-    end
-  end, { buffer = buf, silent = true, desc = "Open commit in Diffview" })
-end, { desc = "git log -S <symbol> (pickaxe history)" })
+  vim.fn.writefile({ vim.fn.json_encode(st) }, path .. ".tmp")
+  assert(vim.uv.fs_rename(path .. ".tmp", path))
+end
 
--- Universal Next / Prev Repeater (<C-n> / <C-p> repeat the last navigation kind)
-local nav_kind = "hunk"
+-- Comments are extmarks while their file is open, so they follow edits.
+local marks = {} -- buf -> { extmark id -> comment id }
 
-local function jump_hunk(dir)
-  nav_kind = "hunk"
-  local ok, gs = pcall(require, "gitsigns")
-  if ok then
-    gs.nav_hunk(dir > 0 and "next" or "prev")
+local function read_state()
+  local r = repo()
+  if not r or vim.fn.filereadable(r.state) == 0 then return nil end
+  local ok, st = pcall(vim.json.decode, table.concat(vim.fn.readfile(r.state), "\n"), { luanil = { object = true } })
+  if not ok or type(st) ~= "table" then
+    vim.notify("Cannot read " .. r.state, vim.log.levels.ERROR)
+    return nil
   end
+  st.comments = st.comments or {}
+  if st.head_sha == "" then st.head_sha = nil end
+  return st
 end
 
-local function jump_diag(dir)
-  nav_kind = "diag"
-  if dir > 0 then
-    vim.diagnostic.goto_next()
-  else
-    vim.diagnostic.goto_prev()
-  end
-end
-
-local function jump_qf(dir)
-  nav_kind = "qf"
-  pcall(vim.cmd, dir > 0 and "cnext" or "cprev")
-end
-
-local function jump_comment(dir)
-  nav_kind = "comment"
-  M.jump_comment(dir)
-end
-
-local function repeat_nav(dir)
-  if nav_kind == "hunk" then jump_hunk(dir)
-  elseif nav_kind == "diag" then jump_diag(dir)
-  elseif nav_kind == "qf" then jump_qf(dir)
-  elseif nav_kind == "comment" then jump_comment(dir)
-  end
-end
-
-vim.keymap.set("n", "<C-n>", function() repeat_nav(1) end, { desc = "Universal Next (repeats last nav)" })
-vim.keymap.set("n", "<C-p>", function() repeat_nav(-1) end, { desc = "Universal Prev (repeats last nav)" })
-vim.keymap.set("n", "<leader>nc", function() jump_hunk(1) end, { desc = "Next git change (sets C-n/C-p)" })
-vim.keymap.set("n", "<leader>ne", function() jump_diag(1) end, { desc = "Next diagnostic (sets C-n/C-p)" })
-vim.keymap.set("n", "<leader>nq", function() jump_qf(1) end, { desc = "Next quickfix/search hit (sets C-n/C-p)" })
-vim.keymap.set("n", "<leader>nr", function() jump_comment(1) end, { desc = "Next review comment (sets C-n/C-p)" })
-
--- ============================================================================
--- 2. Review Mode State (<git-dir>/review-state.json)
--- ============================================================================
-
-local function get_git_root()
-  local out = vim.fn.systemlist({ "git", "rev-parse", "--show-toplevel" })
-  if vim.v.shell_error ~= 0 or not out[1] then return nil end
-  return out[1]
-end
-
-local function get_state_path()
-  local out = vim.fn.systemlist({ "git", "rev-parse", "--git-dir" })
-  if vim.v.shell_error ~= 0 or not out[1] then return nil end
-  local gd = out[1]
-  if not gd:match("^/") then
-    gd = vim.fn.getcwd() .. "/" .. gd
-  end
-  return gd .. "/review-state.json"
-end
-
+-- Reads the state, with the comments where their marks are now.
 local function load_state()
-  local p = get_state_path()
-  if not p or vim.fn.filereadable(p) == 0 then return nil, p end
-  local lines = vim.fn.readfile(p)
-  local ok, data = pcall(vim.fn.json_decode, table.concat(lines, "\n"))
-  if not ok or type(data) ~= "table" then return nil, p end
-  data.comments = data.comments or {}
-  return data, p
-end
-
-local function save_state(data, p)
-  if not p then return end
-  local encoded = vim.fn.json_encode(data)
-  vim.fn.writefile({ encoded }, p)
-end
-
-local function rel_path(buf)
-  local root = get_git_root()
-  local name = vim.api.nvim_buf_get_name(buf)
-  if not root or name == "" then return name end
-  if name:sub(1, #root + 1) == root .. "/" then
-    return name:sub(#root + 2)
-  end
-  return name
-end
-
--- Render pending comments as inline virtual text on the current buffer
-function M.refresh_marks(buf)
-  buf = buf or vim.api.nvim_get_current_buf()
-  if not vim.api.nvim_buf_is_valid(buf) then return end
-  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-  local st = load_state()
-  if not st then return end
-  local rp = rel_path(buf)
-  local line_count = vim.api.nvim_buf_line_count(buf)
+  local st = read_state()
+  if not st then return nil end
+  local by_id, moved = {}, false
   for _, c in ipairs(st.comments) do
-    if c.file == rp and c.start_line and c.start_line >= 1 and c.start_line <= line_count then
-      local tag = string.format("  💬 [%s] %s", c.type or "note", c.text or "")
-      vim.api.nvim_buf_set_extmark(buf, ns, c.start_line - 1, 0, {
-        virt_text = { { tag, "DiagnosticWarn" } },
+    if c.id then by_id[c.id] = c end
+  end
+  for buf, ids in pairs(marks) do
+    for mark, id in pairs(vim.api.nvim_buf_is_loaded(buf) and ids or {}) do
+      local pos = vim.api.nvim_buf_get_extmark_by_id(buf, ns, mark, { details = true })
+      local c = by_id[id]
+      if c and pos[1] then
+        local first, last = pos[1] + 1, math.max(pos[1], pos[3].end_row or 0) + 1
+        moved = moved or c.start_line ~= first or c.end_line ~= last
+        c.start_line, c.end_line = first, last
+      end
+    end
+  end
+  if moved then save_state(st) end
+  return st
+end
+
+-- Path of a buffer relative to the repo, or nil if it isn't a file in it.
+local function rel_path(buf)
+  local r, name = repo(), vim.api.nvim_buf_get_name(buf)
+  if not r or name == "" or vim.bo[buf].buftype ~= "" or name:match("^%a[%w+.-]*://") then return nil end
+  local dir = vim.uv.fs_realpath(vim.fs.dirname(name))
+  if not dir then return nil end
+  local path = dir .. "/" .. vim.fs.basename(name)
+  return path:sub(1, #r.root + 1) == r.root .. "/" and path:sub(#r.root + 2) or nil
+end
+
+local function loc(c, first, last)
+  first, last = first or c.start_line, last or c.end_line
+  return first == last and ("%s:%d"):format(c.file, first) or ("%s:%d-%d"):format(c.file, first, last)
+end
+
+local function status(st)
+  if not st then return "" end
+  local n = ("%d comment%s"):format(#st.comments, #st.comments == 1 and "" or "s")
+  if not st.head_sha then return ("[%s · %s]"):format(n, st.target or "") end
+  return ("[REVIEW · %s · R%d · %s]"):format(n, st.round or 1, st.title or st.target or "?")
+end
+
+-- ============================================================================
+-- 2. Display: comments at the end of their line, status in the winbar
+-- ============================================================================
+
+local function draw(buf, st)
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  marks[buf] = nil
+  local file = st and #st.comments > 0 and rel_path(buf)
+  if not file then return end
+  marks[buf] = {}
+  local count = vim.api.nvim_buf_line_count(buf)
+  for _, c in ipairs(st.comments) do
+    if c.file == file then
+      local first, last = math.min(c.start_line, count), math.min(c.end_line, count)
+      local range = first ~= last and (" L%d-%d"):format(first, last) or ""
+      local mark = vim.api.nvim_buf_set_extmark(buf, ns, first - 1, 0, {
+        end_row = last - 1,
+        end_col = 0,
+        end_right_gravity = true, -- a line added before the last one grows the range
+        virt_text = { { ("  💬 [%s]%s %s"):format(c.type, range, c.text), "DiagnosticWarn" } },
         virt_text_pos = "eol",
       })
+      -- Don't track a comment beyond the end of the file: it would lose its line.
+      if c.id and c.end_line <= count then marks[buf][mark] = c.id end
     end
   end
-  local status = M.status_string()
-  if status ~= "" then
-    pcall(vim.api.nvim_set_option_value, "winbar", "%#DiagnosticWarn#" .. status .. "%*", { scope = "local", win = 0 })
-  else
-    pcall(vim.api.nvim_set_option_value, "winbar", "", { scope = "local", win = 0 })
+end
+
+local function is_diff_tab(tab)
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
+    if name:match("^diffview:") or name:match("^codediff:") then return true end
+  end
+  return false
+end
+
+local bar_start = "%#DiagnosticWarn#%<["
+
+local function draw_winbar(win, st)
+  local current = vim.api.nvim_get_option_value("winbar", { win = win })
+  -- Leave the winbars of other plugins (toggleterm, Diffview, dap-ui) alone.
+  if current ~= "" and not vim.startswith(current, bar_start) then return end
+  local show = st
+    and rel_path(vim.api.nvim_win_get_buf(win))
+    and vim.api.nvim_win_get_config(win).relative == ""
+    and not is_diff_tab(vim.api.nvim_win_get_tabpage(win)) -- it would put the two sides one line apart
+  local bar = show and "%#DiagnosticWarn#%<" .. status(st):gsub("%%", "%%%%") .. "%*" or ""
+  if bar ~= current then pcall(vim.api.nvim_set_option_value, "winbar", bar, { scope = "local", win = win }) end
+end
+
+function M.refresh(st)
+  st = st or load_state()
+  local seen = {}
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    local buf = vim.api.nvim_win_get_buf(win)
+    if not seen[buf] then draw(buf, st) end
+    seen[buf] = true
+    draw_winbar(win, st)
   end
 end
 
-function M.status_string()
-  local st = load_state()
-  if not st then return "" end
-  return string.format("[REVIEW: %s · R%d · %d comments]", st.title or st.target or "?", st.round or 1, #(st.comments or {}))
-end
-_G.ReviewModeStatus = M.status_string
-
-vim.api.nvim_create_autocmd({ "BufEnter", "BufWritePost" }, {
+local group = vim.api.nvim_create_augroup("nixcfg_review_mode", {})
+vim.api.nvim_create_autocmd("BufReadPost", { -- the marks are gone after a reload
+  group = group,
   callback = function(args)
-    M.refresh_marks(args.buf)
+    marks[args.buf] = nil
+    vim.schedule(M.refresh)
   end,
+})
+vim.api.nvim_create_autocmd("BufUnload", { -- keep the positions before the marks go
+  group = group,
+  callback = function(args)
+    if marks[args.buf] then
+      if not vim.bo[args.buf].modified then load_state() end
+      marks[args.buf] = nil
+    end
+  end,
+})
+vim.api.nvim_create_autocmd({ "BufEnter", "BufWinEnter", "BufWritePost", "FocusGained" }, {
+  group = group,
+  callback = function() M.refresh() end,
 })
 
 -- ============================================================================
--- 3. Review Mode Actions (<leader>R...)
+-- 3. Comments
 -- ============================================================================
 
--- Toggle Changed Files Tree <-> Full Repo Tree (Neo-tree, Decision #20)
-local tree_mode = "changed"
-vim.keymap.set("n", "<leader>Rf", function()
-  if tree_mode == "changed" then
-    tree_mode = "full"
-    vim.cmd("Neotree filesystem left reveal")
-    vim.notify("Review Tree: Full Repo (edited files highlighted)", vim.log.levels.INFO)
-  else
-    tree_mode = "changed"
-    vim.cmd("Neotree git_status left")
-    vim.notify("Review Tree: Changed Files", vim.log.levels.INFO)
-  end
-end, { desc = "Review: toggle Changed Tree <-> Full Repo Tree" })
-
--- Toggle side-by-side Diffview (swappable diff UI layer)
-local diffview_open = false
-vim.keymap.set("n", "<leader>Rd", function()
-  if diffview_open then
-    diffview_open = false
-    pcall(vim.cmd, "DiffviewClose")
-  else
-    diffview_open = true
-    vim.cmd("DiffviewOpen")
-  end
-end, { desc = "Review: toggle Diffview side-by-side" })
-
-vim.keymap.set("n", "<leader>RD", "<cmd>CodeDiff<cr>", { desc = "Review: open CodeDiff (VS Code diff engine)" })
-
--- Add typed comment on current line or visual range (works on ANY line!)
-local function add_comment(start_line, end_line)
-  local st, sp = load_state()
-  if not st then
-    -- Allow ad-hoc commenting even if `review` CLI wasn't used
-    st = {
-      kind = "agent",
-      target = vim.fn.systemlist({ "git", "branch", "--show-current" })[1] or "HEAD",
-      round = 1,
-      agent_block = "",
-      comments = {},
-    }
-    sp = get_state_path()
-  end
+local function add_comment(first, last)
   local buf = vim.api.nvim_get_current_buf()
   local file = rel_path(buf)
-  if file == "" then
-    vim.notify("Save or open a file inside the repo first.", vim.log.levels.WARN)
+  if not file then
+    warn("Comments go on files of this repo. In a diff, use the right-hand (working tree) side.")
     return
   end
-
   vim.ui.select({ "issue", "suggestion", "question", "nit" }, { prompt = "Comment type:" }, function(ctype)
     if not ctype then return end
-    local loc = start_line == end_line and string.format("%s:%d", file, start_line)
-      or string.format("%s:%d-%d", file, start_line, end_line)
-    vim.ui.input({ prompt = string.format("[%s] %s > ", ctype, loc) }, function(text)
-      if not text or vim.trim(text) == "" then return end
-      table.insert(st.comments, {
-        file = file,
-        start_line = start_line,
-        end_line = end_line,
-        type = ctype,
-        text = vim.trim(text),
-      })
-      save_state(st, sp)
-      M.refresh_marks(buf)
-      vim.notify(string.format("Added [%s] on %s (%d pending)", ctype, loc, #st.comments), vim.log.levels.INFO)
-    end)
-  end)
-end
-
-vim.keymap.set("n", "<leader>Rc", function()
-  local l = vim.fn.line(".")
-  add_comment(l, l)
-end, { desc = "Review: add typed comment on line" })
-
-vim.keymap.set("v", "<leader>Rc", function()
-  local l1 = vim.fn.line("v")
-  local l2 = vim.fn.line(".")
-  if l1 > l2 then l1, l2 = l2, l1 end
-  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "n", false)
-  add_comment(l1, l2)
-end, { desc = "Review: add typed comment on visual range" })
-
--- Delete comment on current line
-vim.keymap.set("n", "<leader>Rx", function()
-  local st, sp = load_state()
-  if not st or #st.comments == 0 then return end
-  local buf = vim.api.nvim_get_current_buf()
-  local rp = rel_path(buf)
-  local l = vim.fn.line(".")
-  local kept, removed = {}, 0
-  for _, c in ipairs(st.comments) do
-    if c.file == rp and c.start_line <= l and l <= (c.end_line or c.start_line) then
-      removed = removed + 1
-    else
-      table.insert(kept, c)
-    end
-  end
-  st.comments = kept
-  save_state(st, sp)
-  M.refresh_marks(buf)
-  vim.notify(string.format("Removed %d comment(s) (%d remaining)", removed, #kept), vim.log.levels.INFO)
-end, { desc = "Review: remove comment on current line" })
-
--- Jump between pending review comments
-local comment_idx = 0
-function M.jump_comment(dir)
-  local st = load_state()
-  if not st or #st.comments == 0 then
-    vim.notify("No pending review comments.", vim.log.levels.INFO)
-    return
-  end
-  comment_idx = ((comment_idx - 1 + dir) % #st.comments) + 1
-  local c = st.comments[comment_idx]
-  local root = get_git_root() or vim.fn.getcwd()
-  vim.cmd("edit " .. vim.fn.fnameescape(root .. "/" .. c.file))
-  vim.api.nvim_win_set_cursor(0, { c.start_line, 0 })
-end
-
--- List & jump to pending comments
-vim.keymap.set("n", "<leader>Rl", function()
-  local st = load_state()
-  if not st or #st.comments == 0 then
-    vim.notify("No pending review comments.", vim.log.levels.INFO)
-    return
-  end
-  local items = {}
-  for i, c in ipairs(st.comments) do
-    local loc = c.start_line == (c.end_line or c.start_line)
-      and string.format("%s:%d", c.file, c.start_line)
-      or string.format("%s:%d-%d", c.file, c.start_line, c.end_line)
-    table.insert(items, string.format("%d. [%s] %s — %s", i, c.type, loc, c.text))
-  end
-  vim.ui.select(items, { prompt = M.status_string() }, function(_, idx)
-    if not idx then return end
-    local c = st.comments[idx]
-    local root = get_git_root() or vim.fn.getcwd()
-    vim.cmd("edit " .. vim.fn.fnameescape(root .. "/" .. c.file))
-    vim.api.nvim_win_set_cursor(0, { c.start_line, 0 })
-  end)
-end, { desc = "Review: list & jump to pending comments" })
-
--- Flush batched comments (-> owning pi Rex block OR -> GitHub PR via gh)
-vim.keymap.set("n", "<leader>Rs", function()
-  local st, sp = load_state()
-  if not st or #st.comments == 0 then
-    vim.notify("No pending review comments to send.", vim.log.levels.WARN)
-    return
-  end
-
-  local lines = { string.format("Review feedback (round %d on %s):", st.round or 1, st.target or "branch") }
-  for i, c in ipairs(st.comments) do
-    local loc = c.start_line == (c.end_line or c.start_line)
-      and string.format("%s:%d", c.file, c.start_line)
-      or string.format("%s:%d-%d", c.file, c.start_line, c.end_line)
-    table.insert(lines, string.format("%d. [%s] `%s`: %s", i, c.type, loc, c.text))
-  end
-  local batch = table.concat(lines, "\n")
-
-  -- Always copy to system clipboard as safety net
-  pcall(vim.fn.setreg, "+", batch)
-
-  if st.kind == "pr" and st.pr_number then
-    vim.ui.select({ "COMMENT", "REQUEST_CHANGES", "APPROVE" }, {
-      prompt = string.format("Submit %d comment(s) to GitHub PR #%d:", #st.comments, st.pr_number),
-    }, function(event)
-      if not event then return end
-      local flag = event == "APPROVE" and "--approve" or (event == "REQUEST_CHANGES" and "--request-changes" or "--comment")
-      local res = vim.fn.system({ "gh", "pr", "review", tostring(st.pr_number), flag, "--body", batch })
-      if vim.v.shell_error ~= 0 then
-        vim.notify("gh pr review failed (batch copied to clipboard): " .. res, vim.log.levels.ERROR)
-        return
+    local c = { id = tostring(vim.uv.hrtime()), file = file, start_line = first, end_line = last, type = ctype }
+    vim.ui.input({ prompt = ("[%s] %s > "):format(ctype, loc(c)) }, function(text)
+      c.text = vim.trim(text or "")
+      if c.text == "" then return end
+      local st = load_state()
+      if not st then -- comments work without `review` too
+        local branch = vim.trim(run({ "git", "branch", "--show-current" }) or "")
+        st = { kind = "agent", target = branch ~= "" and branch or "HEAD", round = 1, comments = {} }
       end
-      st.prev_head_sha = st.head_sha
-      st.round = (st.round or 1) + 1
-      st.comments = {}
-      save_state(st, sp)
-      M.refresh_marks()
-      vim.notify(string.format("Submitted review to PR #%d (%s)!", st.pr_number, event), vim.log.levels.INFO)
+      table.insert(st.comments, c)
+      save_state(st)
+      M.refresh(st)
+      info(("Added [%s] on %s (%d pending)"):format(ctype, loc(c), #st.comments))
     end)
+  end)
+end
+
+local function remove_comment()
+  local st, file, line = load_state(), rel_path(0), vim.fn.line(".")
+  local kept = {}
+  for _, c in ipairs(st and st.comments or {}) do
+    if not (c.file == file and c.start_line <= line and line <= c.end_line) then table.insert(kept, c) end
+  end
+  if not st or #kept == #st.comments then
+    info("No review comment on this line.")
     return
   end
+  local removed = #st.comments - #kept
+  st.comments = kept
+  save_state(st)
+  M.refresh(st)
+  info(("Removed %d comment(s) (%d remaining)"):format(removed, #kept))
+end
 
-  -- Own agent: send directly to Rex block if known (no --submit so user reviews before Enter)
-  if st.agent_block and st.agent_block ~= "" and vim.fn.executable("rex") == 1 then
-    local res = vim.fn.system({ "rex", "send", "-b", st.agent_block, batch })
-    if vim.v.shell_error == 0 then
-      st.prev_head_sha = st.head_sha
-      st.round = (st.round or 1) + 1
-      st.comments = {}
-      save_state(st, sp)
-      M.refresh_marks()
-      vim.notify("Sent review batch to agent Rex block " .. st.agent_block .. " (and copied to clipboard).", vim.log.levels.INFO)
-      return
+-- Shows a file at a line, in a window meant for files: not the tree, a
+-- terminal or one side of a diff (unless the file is already there).
+local function open_at(file, line)
+  local wins = { vim.api.nvim_get_current_win() }
+  vim.list_extend(wins, vim.api.nvim_tabpage_list_wins(0))
+  vim.list_extend(wins, vim.api.nvim_list_wins())
+  local shown, usable
+  for i, win in ipairs(wins) do
+    local buf = vim.api.nvim_win_get_buf(win)
+    local tab = vim.api.nvim_win_get_tabpage(win)
+    if vim.api.nvim_win_get_config(win).relative == "" and vim.bo[buf].buftype == "" then
+      if tab == vim.api.nvim_get_current_tabpage() and rel_path(buf) == file then shown = shown or win end
+      if not is_diff_tab(tab) then usable = usable or win end
     end
   end
+  vim.cmd("normal! m'")
+  if shown or usable then
+    vim.api.nvim_set_current_win(shown or usable)
+  else
+    vim.cmd("tabnew")
+  end
+  if not shown then
+    local buf = vim.fn.bufadd(repo().root .. "/" .. file)
+    vim.bo[buf].buflisted = true
+    vim.api.nvim_win_set_buf(0, buf)
+  end
+  vim.api.nvim_win_set_cursor(0, { math.min(line, vim.api.nvim_buf_line_count(0)), 0 })
+  vim.cmd("normal! zv")
+end
 
-  -- Fallback: copied to clipboard & advance round
+local function before(file_a, line_a, file_b, line_b)
+  if file_a ~= file_b then return file_a < file_b end
+  return line_a < line_b
+end
+
+local function sort_comments(st)
+  table.sort(st.comments, function(a, b) return before(a.file, a.start_line, b.file, b.start_line) end)
+end
+
+-- The comments in file and line order, or nil (with a message) if there are none.
+local function sorted_comments()
+  local st = load_state()
+  if not st or #st.comments == 0 then
+    info("No pending review comments.")
+    return nil
+  end
+  sort_comments(st)
+  return st.comments, st
+end
+
+local function jump_comment(dir)
+  local list = sorted_comments()
+  if not list then return end
+  local file, line = rel_path(0) or "", vim.fn.line(".")
+  local target = dir > 0 and list[1] or list[#list]
+  for i = dir > 0 and 1 or #list, dir > 0 and #list or 1, dir do
+    local c = list[i]
+    local beyond
+    if dir > 0 then
+      beyond = before(file, line, c.file, c.start_line)
+    else
+      beyond = before(c.file, c.start_line, file, line)
+    end
+    if beyond then
+      target = c
+      break
+    end
+  end
+  open_at(target.file, target.start_line)
+end
+
+local function list_comments()
+  local list, st = sorted_comments()
+  if not list then return end
+  vim.ui.select(list, {
+    prompt = status(st),
+    format_item = function(c) return ("[%s] %s — %s"):format(c.type, loc(c), c.text) end,
+  }, function(c)
+    if c then open_at(c.file, c.start_line) end
+  end)
+end
+
+-- ============================================================================
+-- 4. Sending
+-- ============================================================================
+
+-- The reviewer may have edited files, but the agent and GitHub know only the
+-- reviewed commit: translate a comment's lines to that version of the file.
+local function reviewed_lines(st, c)
+  local old = st.head_sha and run({ "git", "show", st.head_sha .. ":" .. c.file })
+  if not old then return c.start_line, c.end_line end
+  local path, new, buf = repo().root .. "/" .. c.file, nil, nil
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(b) and rel_path(b) == c.file then buf = b end
+  end
+  if buf then
+    new = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") .. "\n"
+  elseif vim.fn.filereadable(path) == 1 then
+    new = table.concat(vim.fn.readfile(path), "\n") .. "\n"
+  else
+    return c.start_line, c.end_line
+  end
+  local hunks = vim.text.diff(old, new, { result_type = "indices" })
+  local function translate(line)
+    local shift = 0
+    for _, h in ipairs(hunks) do
+      local old_start, old_count, new_start, new_count = unpack(h)
+      if new_count > 0 and line >= new_start and line < new_start + new_count then -- on an edited line
+        return math.max(1, old_start + math.max(0, math.min(line - new_start, old_count - 1)))
+      end
+      if line >= new_start + math.max(new_count, 1) then shift = shift + old_count - new_count end
+    end
+    return line + shift
+  end
+  return translate(c.start_line), translate(c.end_line)
+end
+
+-- GitHub takes line comments only inside the PR's diff hunks (with 3 lines of
+-- context) and rejects the whole review otherwise. file -> list of {first, last}.
+local function pr_hunks(st)
+  local base = run({ "git", "merge-base", st.base_ref, st.head_sha })
+  local diff = base and run({
+    "git", "-c", "core.quotePath=false", "diff", "-M", "-U3", "--no-color", "--no-ext-diff", "--no-textconv",
+    "--src-prefix=a/", "--dst-prefix=b/", vim.trim(base), st.head_sha,
+  })
+  local hunks, file, old_left, new_left = {}, nil, 0, 0
+  for line in vim.gsplit(diff or "", "\n", { plain = true }) do
+    local kind = line:sub(1, 1)
+    if old_left > 0 or new_left > 0 then -- inside a hunk
+      if kind == "+" then
+        new_left = new_left - 1
+      elseif kind == "-" then
+        old_left = old_left - 1
+      elseif kind ~= "\\" then
+        old_left, new_left = old_left - 1, new_left - 1
+      end
+    elseif line:match("^%+%+%+ ") then
+      file = line:match("^%+%+%+ b/([^\t]*)")
+    else
+      local old_count, first, count = line:match("^@@ %-%d+,?(%d*) %+(%d+),?(%d*) @@")
+      if first and file then
+        old_left, new_left = tonumber(old_count) or 1, tonumber(count) or 1
+        hunks[file] = hunks[file] or {}
+        table.insert(hunks[file], { tonumber(first), tonumber(first) + new_left - 1 })
+      end
+    end
+  end
+  return hunks
+end
+
+-- Payload of POST /repos/{owner}/{repo}/pulls/{n}/reviews.
+local function pr_payload(st, event)
+  local hunks, inline, rest = pr_hunks(st), {}, {}
+  for _, c in ipairs(st.comments) do
+    local first, last = reviewed_lines(st, c)
+    local in_diff = false
+    for _, h in ipairs(hunks[c.file] or {}) do
+      in_diff = in_diff or (h[1] <= first and last <= h[2])
+    end
+    if in_diff then
+      local item = { path = c.file, line = last, side = "RIGHT", body = ("**%s:** %s"):format(c.type, c.text) }
+      if first ~= last then item.start_line, item.start_side = first, "RIGHT" end
+      table.insert(inline, item)
+    else
+      table.insert(rest, ("- `%s` **%s:** %s"):format(loc(c, first, last), c.type, c.text))
+    end
+  end
+  local body
+  if #rest > 0 then
+    body = "Comments outside the diff:\n\n" .. table.concat(rest, "\n")
+  elseif event ~= "APPROVE" then -- GitHub requires a body for the other events
+    body = ("%d inline comment%s."):format(#inline, #inline == 1 and "" or "s")
+  end
+  return { commit_id = st.head_sha, event = event, body = body, comments = #inline > 0 and inline or nil }
+end
+
+local function batch_text(st)
+  local lines = { ("Review feedback (round %d on %s):"):format(st.round or 1, st.target or "branch") }
+  if st.head_sha then
+    lines[1] = ("Review feedback (round %d on %s; line numbers as of %s):"):format(st.round, st.target, st.head_sha:sub(1, 10))
+  end
+  for i, c in ipairs(st.comments) do
+    local first, last = reviewed_lines(st, c)
+    table.insert(lines, ("%d. [%s] `%s`: %s"):format(i, c.type, loc(c, first, last), c.text))
+  end
+  return table.concat(lines, "\n")
+end
+
+local function finish_round(st, msg)
   st.prev_head_sha = st.head_sha
   st.round = (st.round or 1) + 1
   st.comments = {}
-  save_state(st, sp)
-  M.refresh_marks()
-  vim.notify("Copied review batch to clipboard (round advanced for next delta)!", vim.log.levels.INFO)
-end, { desc = "Review: flush batched comments (-> pi block or gh PR)" })
+  save_state(st)
+  M.refresh(st.head_sha and st or nil)
+  info(msg)
+end
 
--- Show current review status
-vim.keymap.set("n", "<leader>Ri", function()
-  local s = M.status_string()
-  vim.notify(s ~= "" and s or "No active review (run `review <branch>` or `review pr <num>`).", vim.log.levels.INFO)
-end, { desc = "Review: show active review status" })
+local function send_to_github(st)
+  local n = #st.comments
+  -- Without comments only an approval has something to say.
+  local events = n > 0 and { "COMMENT", "REQUEST_CHANGES", "APPROVE" } or { "APPROVE" }
+  vim.ui.select(events, {
+    prompt = ("Submit %d comment(s) to GitHub PR #%d as:"):format(n, st.pr_number),
+  }, function(event)
+    if not event then return end
+    local _, err = run({
+      "gh", "api", "--method", "POST", ("repos/{owner}/{repo}/pulls/%d/reviews"):format(st.pr_number), "--input", "-",
+    }, vim.json.encode(pr_payload(st, event)))
+    if err then
+      vim.notify("GitHub did not accept the review; your comments are kept.\n" .. err, vim.log.levels.ERROR)
+      return
+    end
+    finish_round(st, ("Submitted review to PR #%d (%s)."):format(st.pr_number, event))
+  end)
+end
+
+local function send()
+  local st = load_state()
+  if not st or (#st.comments == 0 and not st.pr_number) then
+    warn("No pending review comments to send.")
+    return
+  end
+  sort_comments(st)
+  if #st.comments > 0 then
+    local batch = batch_text(st)
+    vim.fn.writefile(vim.split(batch, "\n"), repo().batch)
+    pcall(vim.fn.setreg, "+", batch)
+  end
+  if st.kind == "pr" and st.pr_number then return send_to_github(st) end
+
+  local block = st.agent_block
+  if not block or block == "" then
+    finish_round(st, "No agent block set: copied the comments to the clipboard (also in " .. repo().batch .. ").")
+    return
+  end
+  -- Sent as a paste and without Enter: you read it in the prompt and submit it.
+  local text = "\27[200~" .. batch_text(st):gsub("\27", "") .. "\27[201~"
+  local _, err = run({ "rex", "send", "-b", block, text })
+  if not err then
+    finish_round(st, "Pasted the comments into Rex block " .. block .. "; press Enter there to submit.")
+    return
+  end
+  vim.notify("Could not send to Rex block " .. block .. ": " .. err, vim.log.levels.ERROR)
+  vim.ui.select({ "Keep the comments", "Finish the round, I'll paste them myself" }, {
+    prompt = "The comments are on the clipboard:",
+  }, function(_, i)
+    if i == 2 then finish_round(st, "Round finished (comments also in " .. repo().batch .. ").") end
+  end)
+end
+
+-- ============================================================================
+-- 5. Views
+-- ============================================================================
+
+local function toggle_tree()
+  local source
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    source = source or vim.b[vim.api.nvim_win_get_buf(win)].neo_tree_source
+  end
+  if source == "git_status" then
+    vim.cmd("Neotree filesystem left reveal")
+  else
+    vim.cmd("Neotree git_status left")
+  end
+end
+
+local function toggle_diffview()
+  local lib = require("diffview.lib")
+  if lib.get_current_view() then
+    vim.cmd("DiffviewClose")
+  elseif lib.views[1] and vim.api.nvim_tabpage_is_valid(lib.views[1].tabpage or -1) then
+    vim.api.nvim_set_current_tabpage(lib.views[1].tabpage)
+  else
+    vim.cmd("DiffviewOpen")
+  end
+end
+
+-- The cursor animation opens floating windows, and one that appears while
+-- Diffview closes its tab makes that fail with E445. Pause it in Diffview tabs.
+local smear_was
+vim.api.nvim_create_autocmd("User", {
+  group = group,
+  pattern = "DiffviewViewEnter",
+  callback = function()
+    local ok, smear = pcall(require, "smear_cursor")
+    if ok and smear_was == nil then smear_was, smear.enabled = smear.enabled, false end
+  end,
+})
+vim.api.nvim_create_autocmd("TabEnter", {
+  group = group,
+  callback = vim.schedule_wrap(function()
+    if smear_was ~= nil and not require("diffview.lib").get_current_view() then
+      require("smear_cursor").enabled, smear_was = smear_was, nil
+    end
+  end),
+})
+
+-- `review` starts nvim with this.
+vim.api.nvim_create_user_command("ReviewStart", function()
+  local function open() vim.schedule(function() vim.cmd("Neotree git_status left") end) end
+  if vim.v.vim_did_enter == 1 then
+    open()
+  else
+    vim.api.nvim_create_autocmd("VimEnter", { group = group, once = true, callback = open })
+  end
+end, { desc = "Open the review's changed files" })
+
+map("n", "<leader>Rf", toggle_tree, { desc = "Review: toggle changed files / full repo tree" })
+map("n", "<leader>Rd", toggle_diffview, { desc = "Review: toggle Diffview side-by-side" })
+map("n", "<leader>RD", "<cmd>CodeDiff<cr>", { desc = "Review: open CodeDiff (VS Code diff engine)" })
+map("n", "<leader>Rc", function()
+  local line = vim.fn.line(".")
+  add_comment(line, line)
+end, { desc = "Review: comment on this line" })
+map("x", "<leader>Rc", function()
+  local a, b = vim.fn.line("v"), vim.fn.line(".")
+  -- "x": leave visual mode now; a queued Esc would cancel the prompt.
+  vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+  add_comment(math.min(a, b), math.max(a, b))
+end, { desc = "Review: comment on the selected lines" })
+map("n", "<leader>Rx", remove_comment, { desc = "Review: remove comment on this line" })
+map("n", "<leader>Rl", list_comments, { desc = "Review: list and jump to pending comments" })
+map("n", "<leader>Rs", send, { desc = "Review: send comments (agent's Rex block or GitHub PR)" })
+map("n", "<leader>Ri", function()
+  local st = load_state()
+  info(st and status(st) or "No active review (run `review <branch>` or `review pr <num>`).")
+end, { desc = "Review: show status" })
+
+-- ============================================================================
+-- 6. Reading motions (always active)
+-- ============================================================================
+
+-- Keep the caller visible beside the definition.
+map("n", "<leader>gd", function()
+  if #vim.lsp.get_clients({ bufnr = 0, method = "textDocument/definition" }) == 0 then
+    warn("No language server for this file.")
+    return
+  end
+  vim.lsp.buf.definition({
+    on_list = function(list)
+      local item = list.items[1]
+      if not item then return end
+      vim.cmd("vsplit")
+      local buf = item.bufnr or vim.fn.bufadd(item.filename)
+      vim.bo[buf].buflisted = true
+      vim.api.nvim_win_set_buf(0, buf)
+      vim.api.nvim_win_set_cursor(0, { item.lnum, item.col - 1 })
+      vim.cmd("normal! zv")
+      if #list.items > 1 then
+        vim.fn.setqflist({}, " ", list)
+        info(("%d definitions; Space n q goes through them"):format(#list.items))
+      end
+    end,
+  })
+end, { desc = "Split + go to definition" })
+
+map("n", "<leader>fw", function()
+  require("telescope.builtin").grep_string({ word_match = "-w", cwd = (repo() or {}).root })
+end, { desc = "Grep symbol under cursor across the repo" })
+
+map("n", "<leader>gS", function()
+  local word = vim.fn.expand("<cword>")
+  if word == "" then return end
+  local cmd = { "git", "log", "-S", word, "--oneline", "-n", "40", "HEAD" }
+  local st = read_state() -- HEAD is the base during a review: add the branch's commits
+  if st and st.head_sha then table.insert(cmd, st.head_sha) end
+  info("Searching history for " .. word .. "…")
+  vim.system(cmd, { text = true }, vim.schedule_wrap(function(res)
+    local lines = vim.split(vim.trim(res.stdout or ""), "\n")
+    if res.code ~= 0 or lines[1] == "" then
+      info("git log -S " .. word .. ": " .. (res.code ~= 0 and vim.trim(res.stderr) or "no matches"))
+      return
+    end
+    vim.cmd("botright 14new")
+    local buf = vim.api.nvim_get_current_buf()
+    vim.bo[buf].buftype = "nofile"
+    vim.bo[buf].bufhidden = "wipe"
+    vim.bo[buf].swapfile = false
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.bo[buf].modifiable = false
+    map("n", "q", "<cmd>close<cr>", { buffer = buf, silent = true })
+    map("n", "<CR>", function()
+      local sha = vim.api.nvim_get_current_line():match("^(%x+)")
+      if sha then vim.cmd("DiffviewOpen " .. sha .. "^!") end
+    end, { buffer = buf, silent = true, desc = "Open commit in Diffview" })
+  end))
+end, { desc = "Commits that added or removed this symbol (git log -S)" })
+
+-- Ctrl-n / Ctrl-p repeat whichever of these was used last.
+local jumps = {
+  hunk = function(dir) require("gitsigns").nav_hunk(dir > 0 and "next" or "prev") end,
+  diag = function(dir) vim.diagnostic.jump({ count = dir, float = true }) end,
+  qf = function(dir)
+    local ok, err = pcall(vim.cmd, dir > 0 and "cnext" or "cprev")
+    if not ok then info((err:gsub("^.-(E%d+:)", "%1"))) end
+  end,
+  comment = jump_comment,
+}
+local last_jump = "hunk"
+
+for key, jump in pairs({
+  c = { "hunk", "git change in this file" },
+  e = { "diag", "diagnostic" },
+  q = { "qf", "quickfix entry" },
+  r = { "comment", "review comment" },
+}) do
+  map("n", "<leader>n" .. key, function()
+    last_jump = jump[1]
+    jumps[last_jump](1)
+  end, { desc = "Next " .. jump[2] .. " (Ctrl-n/Ctrl-p repeat)" })
+end
+map("n", "<C-n>", function() jumps[last_jump](1) end, { desc = "Next (repeats the last Space n …)" })
+map("n", "<C-p>", function() jumps[last_jump](-1) end, { desc = "Previous (repeats the last Space n …)" })
+
+-- vim-visual-multi takes Ctrl-n when it loads, after this file. Multi-cursor
+-- starts with gb instead, as in VSCodeVim.
+vim.g.VM_maps = vim.tbl_extend("keep", { ["Find Under"] = "gb", ["Find Subword Under"] = "gb" }, vim.g.VM_maps or {})

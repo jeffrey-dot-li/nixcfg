@@ -1,6 +1,7 @@
 {
   lib,
   buildGoModule,
+  gitMinimal,
 }: let
   managerSkill = ../../wrapper-manager/pi/skills/board-manager/SKILL.md;
 in
@@ -15,6 +16,8 @@ in
       "cmd/wt"
       "cmd/review"
     ];
+    # Without git the tests of wt and review skip themselves.
+    nativeCheckInputs = [gitMinimal];
     ldflags = [
       "-s"
       "-w"
