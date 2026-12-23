@@ -81,10 +81,14 @@ end
 rex.action{
   name = "board_workspace",
   title = "Open Board + Librarian",
-  run = function()
+  run = function(ctx)
     local open = board_window()
     if open then
+      -- focus_window alone leaves the app showing its current window.
       check(rex.session.focus_window{ window_id = open.window_id })
+      if ctx.client_id then
+        rex.client.queue("session.select", { session_id = ctx.session_id, window_id = open.window_id })
+      end
       return
     end
     check(rex.session.new_window{

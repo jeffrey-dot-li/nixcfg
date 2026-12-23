@@ -98,13 +98,10 @@ func Open(it Item) (string, error) {
 		args = []string{"--session", path}
 	}
 	block, err := spawn(it.Title, it.Dir, args)
-	if err != nil {
-		return "", err
+	if block != "" && !it.Untracked {
+		err = errors.Join(err, Edit(it.ID, func(_ *File, c *Card) error { c.RexBlock = block; return nil }))
 	}
-	if it.Untracked {
-		return "Reopened " + it.Title, nil
-	}
-	return "Reopened " + it.Title, Edit(it.ID, func(_ *File, c *Card) error { c.RexBlock = block; return nil })
+	return "Reopened " + it.Title, err
 }
 
 // OpenSession shows a stored session. A session that is already open is
@@ -171,16 +168,16 @@ func Start(id string, o StartOptions) (string, error) {
 		}
 	}
 	session := newUUID()
-	block, err := spawn(c.Title, dir, []string{"--session-id", session, "--name", c.Title})
-	if err != nil {
-		return "", err
+	block, showErr := spawn(c.Title, dir, []string{"--session-id", session, "--name", c.Title})
+	if block == "" {
+		return "", showErr
 	}
 	err = Edit(c.ID, func(_ *File, c *Card) error {
 		c.Col, c.Dir, c.Repo, c.Branch = "active", dir, RepoName(dir), branch
 		c.SessionID, c.RexBlock, c.AckedAt = session, block, time.Now()
 		return nil
 	})
-	return "Started " + c.Title + " in " + ShortDir(dir), err
+	return "Started " + c.Title + " in " + ShortDir(dir), errors.Join(err, showErr)
 }
 
 func createWorktree(repo, branch, base, goal string) (string, error) {
@@ -260,11 +257,55 @@ func Reply(it Item, text string) error {
 	return err
 }
 
-func focus(p LivePi) error {
-	_, err := rex(5*time.Second, "block", "focus", "-s", p.RexSession, p.Block)
-	return err
+func focus(p LivePi) error { return show(p.RexSession, p.Block) }
+
+type blockInfo struct {
+	RexSession string `json:"session_id"`
+	Block      struct {
+		Window string `json:"window_id"`
+		Owner  string `json:"owner"`
+	} `json:"block"`
 }
 
+func inspect(rexSession, block string) (blockInfo, error) {
+	args := []string{"block", "inspect", "--json", block}
+	if rexSession != "" {
+		args = append(args, "-s", rexSession)
+	}
+	var info blockInfo
+	out, err := rex(5*time.Second, args...)
+	if err == nil {
+		err = json.Unmarshal(out, &info)
+	}
+	return info, err
+}
+
+// show brings a block onto the user's screen. Focusing it only changes which
+// window the server considers active; the app keeps showing what it showed. So
+// also ask the app to go there: the one that owns the pane we run in, which is
+// where the user pressed the key.
+func show(rexSession, block string) error {
+	target, err := inspect(rexSession, block)
+	if err != nil {
+		return err
+	}
+	if _, err := rex(5*time.Second, "block", "focus", "-s", target.RexSession, block); err != nil {
+		return err
+	}
+	args := []string{"do", "session.select", "session_id=" + target.RexSession, "window_id=" + target.Block.Window}
+	if self := os.Getenv("REX_BLOCK"); self != "" {
+		if here, err := inspect("", self); err == nil && here.Block.Owner != "" {
+			args = append([]string{"-C", here.Block.Owner}, args...)
+		}
+	}
+	if _, err := rex(5*time.Second, args...); err != nil {
+		return fmt.Errorf("could not switch to it (Rex needs Settings > Remote Control): %w", err)
+	}
+	return nil
+}
+
+// spawn opens Pi in a new window. It returns the block even when the window
+// opened but could not be shown.
 func spawn(label, dir string, piArgs []string) (block string, err error) {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("its directory is gone: %s", ShortDir(dir))
@@ -285,7 +326,7 @@ func spawn(label, dir string, piArgs []string) (block string, err error) {
 	if err := json.Unmarshal(out, &res); err != nil || len(res.Blocks) == 0 {
 		return "", fmt.Errorf("rex: unexpected output %q", oneLine(string(out), 100))
 	}
-	return res.Blocks[0], nil
+	return res.Blocks[0], show("", res.Blocks[0])
 }
 
 // Places lists directories to start work in: the main checkouts and other
