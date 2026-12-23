@@ -123,6 +123,18 @@ local function apply()
     hl(group, spec)
   end
 
+  -- VS Code's Go and TypeScript grammars call almost every name
+  -- variable.other, so only parameters get the "variables" colour there.
+  for _, lang in ipairs({ "go", "typescript", "tsx", "javascript" }) do
+    for _, group in ipairs({ "@variable", "@constant", "@variable.member", "@property" }) do
+      hl(group .. "." .. lang, { fg = c.member })
+    end
+    hl("@variable.parameter." .. lang, { fg = c.variable })
+    hl("@lsp.type.variable." .. lang, { fg = c.member })
+  end
+  hl("@type.builtin.go", { fg = c.storage })
+  hl("@lsp.typemod.type.defaultLibrary.go", { fg = c.storage })
+
   -- LSP semantic tokens: same colours, so they don't override the above.
   local lsp = {
     ["@lsp.type.function"] = "@function",

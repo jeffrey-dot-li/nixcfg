@@ -18,6 +18,9 @@ in {
     fi
     ln -sfn ${initLua} "$dir/init.lua"
     chown -h ${user} "$dir/init.lua"
+    # Draw programs' colours as they are. "Improve text contrast" darkens them,
+    # so the same theme looked duller in Neovim than in VS Code.
+    sudo -u ${user} -H defaults write com.superlogical.rex Workspace.terminalImproveTextContrast -bool false
     # Apply it to a running Rex server; never start one, never fail the switch.
     sudo -u ${user} -H ${self'.packages.rex-config}/bin/rex-config-reload || true
   '';

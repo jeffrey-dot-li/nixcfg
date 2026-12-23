@@ -237,9 +237,47 @@
         python = {
           enable = true;
         };
+        go = {
+          enable = true;
+          dap.enable = false;
+          extraDiagnostics.enable = false;
+        };
+        typescript = {
+          enable = true;
+          format.enable = false;
+          extraDiagnostics.enable = false;
+        };
+        tsx.enable = true;
       };
 
       treesitter = {
+        # Highlighting only, for what turns up in reviews. Without a parser
+        # Neovim falls back to its much cruder regex highlighting.
+        grammars = with pkgs.vimPlugins.nvim-treesitter.grammarPlugins; [
+          css
+          diff
+          dockerfile
+          fish
+          git_config
+          gitcommit
+          gomod
+          gosum
+          hcl
+          helm
+          html
+          ini
+          javascript
+          jq
+          json
+          make
+          proto
+          sql
+          starlark
+          terraform
+          toml
+          xml
+          yaml
+        ];
         enable = true;
         fold = true;
         context.enable = true;
