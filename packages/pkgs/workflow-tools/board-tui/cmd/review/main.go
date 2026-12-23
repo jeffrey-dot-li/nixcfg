@@ -421,7 +421,6 @@ func leave(st *ReviewState) {
 		_, _ = git("reset", "--quiet", "--mixed", "-N", st.BaseSHA)
 		fatalf("%v", err)
 	}
-	remember(st)
 	forget(st)
 }
 
@@ -546,6 +545,7 @@ func done(args []string) {
 		return
 	}
 	leave(st)
+	remember(st) // Only here: moving on to another version is not having read this one.
 	answered(st)
 	ret := st.ReturnBranch
 	if ret == "" {

@@ -385,6 +385,15 @@ func TestDelta(t *testing.T) {
 	r.eq("reopened", r.git("diff", "--name-status"), "A\tagain.txt")
 	r.refused("finish that first", "other", "--continue", "--no-switch", "--no-nvim")
 	r.review("done")
+	push("unread.txt", "unread\n")
+	r.review("feat", "--continue", "--no-nvim")
+	r.git("branch", "-q", "other", "main")
+	r.review("other", "--no-nvim") // Moving on is not finishing.
+	r.review("done")
+	r.review("feat", "--continue", "--no-nvim")
+	r.git("branch", "-qD", "other")
+	r.eq("not read yet", r.git("diff", "--name-status"), "A\tunread.txt")
+	r.review("done")
 	r.git("branch", "-q", "again", "feat")
 	r.review("again", "--continue", "--no-nvim") // Never reviewed: everything.
 	r.eq("first review", r.git("diff", "again", "--"), "")
