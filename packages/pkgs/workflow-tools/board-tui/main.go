@@ -414,7 +414,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func prioBadge(p string) string {
+func prioBadge(p string, bg lipgloss.Color) string {
 	fg := colMuted
 	switch p {
 	case "P0":
@@ -424,7 +424,7 @@ func prioBadge(p string) string {
 	case "P2":
 		fg = colBlue
 	}
-	return lipgloss.NewStyle().Bold(true).Foreground(fg).Render(p)
+	return lipgloss.NewStyle().Bold(true).Foreground(fg).Background(bg).Render(p)
 }
 
 func (m model) renderHeader() string {
@@ -439,12 +439,12 @@ func (m model) renderHeader() string {
 	} else if m.sessionsView {
 		title = "SESSIONS MAP (LAZY <=30d)"
 	}
-	left := lipgloss.NewStyle().Bold(true).Foreground(colBrown).Render(" " + title)
-	wip := lipgloss.NewStyle().Bold(true).Foreground(wipColor).Render(fmt.Sprintf("ACTIVE %d/%d", activeN, wipCap))
+	left := lipgloss.NewStyle().Bold(true).Background(colTopbar).Foreground(colBrown).Render(" " + title)
+	wip := lipgloss.NewStyle().Bold(true).Background(colTopbar).Foreground(wipColor).Render(fmt.Sprintf("ACTIVE %d/%d", activeN, wipCap))
 
 	var right string
 	if m.inboxOnly {
-		right = lipgloss.NewStyle().Foreground(colText).Render("[Enter] Focus  [d] Done  [Esc] Close ")
+		right = lipgloss.NewStyle().Background(colTopbar).Foreground(colText).Render("[Enter] Focus  [d] Done  [Esc] Close ")
 	} else {
 		moreLbl := "More [M]"
 		if m.showMore {
@@ -454,35 +454,39 @@ func (m model) renderHeader() string {
 		if m.sessionsView {
 			mapLbl = "← Board [S]"
 		}
-		right = lipgloss.NewStyle().Foreground(colBrown).Render(fmt.Sprintf("+Todo [N]  %s  %s  %s ", wip, moreLbl, mapLbl))
+		sp := lipgloss.NewStyle().Background(colTopbar).Foreground(colBrown)
+		right = sp.Render("+Todo [N]  ") + wip + sp.Render(fmt.Sprintf("  %s  %s ", moreLbl, mapLbl))
 	}
 
 	gap := max(1, m.width-lipgloss.Width(left)-lipgloss.Width(right))
-	bar := left + strings.Repeat(" ", gap) + right
+	bar := left + lipgloss.NewStyle().Background(colTopbar).Render(strings.Repeat(" ", gap)) + right
 	return lipgloss.NewStyle().
 		Background(colTopbar).
 		Foreground(colBrown).
 		Width(m.width).
-		Padding(0, 0).
+		MaxWidth(m.width).
+		MaxHeight(1).
 		Render(bar)
 }
 
-func (m model) renderCard(c Card, width int, selected bool) string {
-	innerW := max(14, width-4)
+func (m model) renderCard(c Card, innerLaneW int, selected bool) string {
+	// innerLaneW is the interior width of the lane. Card border takes 2 chars, padding takes 2 chars.
+	cardContentW := max(10, innerLaneW-4)
 	borderCol := colBorder
 	bg := colCard
 	if selected {
 		borderCol = colGold
 		bg = colSelected
 	}
-	stateChip := lipgloss.NewStyle().Foreground(colGreen).Bold(true).Render("● live")
+	sp := lipgloss.NewStyle().Background(bg)
+	stateChip := lipgloss.NewStyle().Background(bg).Foreground(colGreen).Bold(true).Render("● live")
 	if c.Sleeping {
-		stateChip = lipgloss.NewStyle().Foreground(colMuted).Render("zZ 0 RAM")
+		stateChip = lipgloss.NewStyle().Background(bg).Foreground(colMuted).Render("zZ 0 RAM")
 	}
-	age := lipgloss.NewStyle().Foreground(colMuted).Render(ageStr(c.UpdatedAt))
-	top := fmt.Sprintf("%s %s  %s", prioBadge(c.Priority), stateChip, age)
+	age := lipgloss.NewStyle().Background(bg).Foreground(colMuted).Render(ageStr(c.UpdatedAt))
+	top := sp.Width(cardContentW).Render(prioBadge(c.Priority, bg) + sp.Render(" ") + stateChip + sp.Render("  ") + age)
 
-	title := lipgloss.NewStyle().Bold(true).Foreground(colStrong).Width(innerW).Render(c.Title)
+	title := lipgloss.NewStyle().Background(bg).Bold(true).Foreground(colStrong).Width(cardContentW).Render(c.Title)
 
 	metaParts := []string{}
 	if c.Repo != "" {
@@ -491,20 +495,21 @@ func (m model) renderCard(c Card, width int, selected bool) string {
 	if c.Branch != "" {
 		metaParts = append(metaParts, c.Branch)
 	}
-	meta := lipgloss.NewStyle().Foreground(colText).Width(innerW).Render(strings.Join(metaParts, " · "))
+	meta := lipgloss.NewStyle().Background(bg).Foreground(colText).Width(cardContentW).Render(strings.Join(metaParts, " · "))
 
 	lines := []string{top, title, meta}
 	if c.WaitingOn != "" {
-		lines = append(lines, lipgloss.NewStyle().Foreground(colOrange).Width(innerW).Render("wait: "+c.WaitingOn))
+		lines = append(lines, lipgloss.NewStyle().Background(bg).Foreground(colOrange).Width(cardContentW).Render("wait: "+c.WaitingOn))
 	}
 	body := strings.Join(lines, "\n")
 
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(borderCol).
+		BorderBackground(colElev).
 		Background(bg).
 		Foreground(colStrong).
-		Width(width - 2).
+		Width(innerLaneW - 2).
 		Padding(0, 1).
 		Render(body)
 }
@@ -512,8 +517,15 @@ func (m model) renderCard(c Card, width int, selected bool) string {
 func (m model) renderBoardView() string {
 	cols := m.visibleCols()
 	n := len(cols)
-	colW := max(22, (m.width-2)/n)
-	laneH := max(10, m.height-5)
+	// Leave (n-1) 1-char gutters between columns; each column's border adds +2 to Lipgloss Width/Height.
+	gutters := n - 1
+	outerColW := max(14, (m.width-gutters)/n)
+	innerColW := max(12, outerColW-2)
+	outerLaneH := max(8, m.height-2)
+	if m.addingTodo {
+		outerLaneH = max(6, m.height-5)
+	}
+	innerLaneH := max(6, outerLaneH-2)
 
 	var renderedCols []string
 	for ci, cname := range cols {
@@ -529,7 +541,7 @@ func (m model) renderBoardView() string {
 			label = fmt.Sprintf("%s (%d)", label, len(list))
 		}
 
-		headStyle := lipgloss.NewStyle().Bold(true).Foreground(colBrown).Padding(0, 1)
+		headStyle := lipgloss.NewStyle().Bold(true).Foreground(colBrown).Padding(0, 1).MaxWidth(innerColW)
 		if ci == m.selCol {
 			headStyle = headStyle.Foreground(colGold).Underline(true)
 		}
@@ -538,23 +550,27 @@ func (m model) renderBoardView() string {
 		if len(list) == 0 {
 			parts = append(parts, lipgloss.NewStyle().Foreground(colMuted).Padding(1, 1).Render("(empty)"))
 		} else {
-			maxCards := max(1, (laneH-2)/6)
+			maxCards := max(1, (innerLaneH-2)/6)
 			for ri, c := range list {
 				if ri >= maxCards {
 					parts = append(parts, lipgloss.NewStyle().Foreground(colMuted).Padding(0, 1).Render(fmt.Sprintf("+%d more...", len(list)-ri)))
 					break
 				}
-				parts = append(parts, m.renderCard(c, colW-2, ci == m.selCol && ri == m.selRow))
+				parts = append(parts, m.renderCard(c, innerColW, ci == m.selCol && ri == m.selRow))
 			}
 		}
 
 		lane := lipgloss.NewStyle().
 			Background(colElev).
-			Border(lipgloss.NormalBorder()).
+			Border(lipgloss.RoundedBorder()).
 			BorderForeground(colBorder).
-			Width(colW - 1).
-			Height(laneH).
+			Width(innerColW).
+			Height(innerLaneH).
+			MaxHeight(outerLaneH).
 			Render(strings.Join(parts, "\n"))
+		if ci > 0 {
+			renderedCols = append(renderedCols, lipgloss.NewStyle().Background(colBg).Width(1).Height(outerLaneH).Render(" "))
+		}
 		renderedCols = append(renderedCols, lane)
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, renderedCols...)
@@ -646,13 +662,13 @@ func (m model) View() string {
 		parts = append(parts, m.renderBoardView())
 	}
 
-	foot := " h/j/k/l or click · [Enter] Focus/Start · [z] Sleep 0 RAM · [i] Inbox · [b] Blocked · [d] Done · [q] Quit"
+	foot := " h/j/k/l · [Enter] Focus/Start · [z] Sleep · [i] Inbox · [b] Blocked · [d] Done · [q] Quit"
 	if m.status != "" {
-		foot = " " + m.status + "  |  " + foot
+		foot = " " + m.status + "  | " + foot
 	}
-	parts = append(parts, lipgloss.NewStyle().Background(colElev).Foreground(colText).Width(m.width).Render(foot))
+	parts = append(parts, lipgloss.NewStyle().Background(colElev).Foreground(colText).Width(m.width).MaxWidth(m.width).MaxHeight(1).Render(foot))
 
-	return lipgloss.NewStyle().Background(colBg).Foreground(colText).Width(m.width).Height(m.height).Render(strings.Join(parts, "\n"))
+	return lipgloss.NewStyle().Background(colBg).Foreground(colText).Width(m.width).Height(m.height).MaxHeight(m.height).Render(strings.Join(parts, "\n"))
 }
 
 func main() {
