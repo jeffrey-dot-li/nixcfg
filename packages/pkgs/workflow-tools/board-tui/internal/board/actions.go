@@ -185,7 +185,9 @@ user reads only your last message, on their board. Put the answer first, then
 what it rests on, and what you could not find out. For a pull request: what it
 does, the risks with file and line, and draft comments.
 Investigate and draft only. Do not post, push, merge, or change files, clusters
-or other shared systems. If the task needs that, say what you would do instead.`
+or other shared systems. If the task needs that, say what you would do instead.
+This holds until the user takes part in this conversation and asks for more: it
+is then an ordinary session, and the limits above no longer apply.`
 
 // Ask starts a one-off in the background.
 func Ask(prompt, dir string) (OneOff, error) {
