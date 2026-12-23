@@ -609,11 +609,16 @@ local function show_split()
     vim.wo[win].foldcolumn = "0"
     vim.wo[win].winhighlight = colours
   end
-  vim.wo[diff.base].winfixbuf = true
+  diff.base_buf = base
   -- Both sides need a bar, or they would be one line apart.
   if vim.wo[diff.file].winbar ~= "" then vim.wo[diff.base].winbar = "%#Comment#before" end
-  if vim.api.nvim_win_get_cursor(diff.file)[1] == 1 then
-    vim.api.nvim_win_call(diff.file, function() pcall(vim.cmd, "normal! gg]czz") end)
+  if vim.api.nvim_win_get_cursor(diff.file)[1] == 1 then -- just opened: go to the first change
+    local now = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") .. "\n"
+    local first = vim.text.diff(text, now, { result_type = "indices" })[1]
+    if first then
+      vim.api.nvim_win_set_cursor(diff.file, { math.max(1, first[3]), 0 })
+      vim.api.nvim_win_call(diff.file, function() vim.cmd("normal! zz") end)
+    end
   end
 end
 
@@ -673,6 +678,18 @@ end
 local function follow_file()
   if diff.layout == "split" and not valid(diff.file) then diff_off() end
   if diff.layout == "split" and vim.api.nvim_get_current_tabpage() == diff.tab then
+    -- Whatever is opened from the side before the changes (the tree, a search and
+    -- go-to-definition use the window you were in) belongs in the file's window.
+    if valid(diff.base) and vim.api.nvim_win_get_buf(diff.base) ~= diff.base_buf then
+      local buf = vim.api.nvim_win_get_buf(diff.base)
+      local cursor = vim.api.nvim_win_get_cursor(diff.base)
+      local focused = vim.api.nvim_get_current_win() == diff.base
+      leave_diff(diff.base)
+      vim.api.nvim_win_set_buf(diff.file, buf)
+      vim.api.nvim_win_set_cursor(diff.file, cursor)
+      if focused then vim.api.nvim_set_current_win(diff.file) end
+      diff.path = nil
+    end
     if rel_path(vim.api.nvim_win_get_buf(diff.file)) then show_split() end
   end
   -- Other windows can end up with the diff's options: one split off from it, or
