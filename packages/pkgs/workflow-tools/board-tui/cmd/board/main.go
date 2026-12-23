@@ -279,7 +279,7 @@ func run(cmd string, args []string) error {
 		if boardManagerSkill != "" {
 			argv = append(argv, "--append-system-prompt", boardManagerSkill)
 		}
-		// Keeps the thread-context extension from renaming the board's window.
+		// Keeps the rex-window-label extension from renaming the board's window.
 		if err := os.Setenv("PI_BOARD_MANAGER", "1"); err != nil {
 			return err
 		}

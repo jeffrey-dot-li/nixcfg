@@ -94,6 +94,7 @@ Optimize the daily workflow across `nixcfg`, `rex`, `pi`, and `nvim` to **effici
    - `Roles` — Persistent catch-all/role agents (`Manager`, `PR-Review`).
    - `Subagents` — **All `child-agents` spawn here**, never in `Active`. Keeps them 1 keystroke away for inspection, completely out of your main tab list.
 2. **Kill cold-start disorientation (#6) inside `pi`:**
+   - **Dropped (Dec 23):** the pinned Goal / Last asked header was not useful in practice. Only the automatic window label stayed (`rex-window-label.ts`); the board's details panel (`Space`) shows a thread's last exchange.
    - A small `pi` extension (`thread-context.ts`) that:
      - Pins a **compact 2-line header** at the top of every `pi` session: `[P1 · branch] Goal: <1-line> | Last prompt: <truncated last user msg>`.
      - Auto-sets the Rex window label (via OSC / `rex window rename`) to `[P1] <short-goal>` so `Window c2c8ccf2` never happens again.
