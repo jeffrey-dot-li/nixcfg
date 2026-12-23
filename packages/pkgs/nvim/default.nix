@@ -46,6 +46,14 @@
     rainbow-delimiters-nvim = {
       package = vip.rainbow-delimiters-nvim;
     };
+    # VS Code's diff engine ported to C for Neovim (swappable alongside Diffview).
+    codediff-nvim = {
+      package = vip.codediff-nvim;
+      setup = ''
+        local ok, cd = pcall(require, "codediff")
+        if ok and cd.setup then cd.setup({}) end
+      '';
+    };
     # VS Code-style project search panel: matches grouped under each file,
     # with optional find-and-replace. Uses ripgrep, so .gitignore applies.
     grug-far-nvim = {
@@ -280,6 +288,7 @@
   nvfConfig = {
     config.vim = {
       luaConfigRC.custom = customRC;
+      luaConfigRC.reviewMode = builtins.readFile ./review_mode.lua;
       # Clipboard: on a Mac outside SSH, leave vim.g.clipboard unset so Neovim
       # uses pbcopy/pbpaste. Elsewhere copy with OSC 52. Reading the clipboard
       # with OSC 52 makes Neovim wait for the terminal's reply, and terminals

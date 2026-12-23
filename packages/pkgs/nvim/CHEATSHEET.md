@@ -85,6 +85,15 @@ Inline type hints: `:lua vim.lsp.inlay_hint.enable(true)` (`false` to hide).
 
 | Keys | Does |
 |---|---|
+| `Space R f` | Review Mode: toggle **Changed Files Tree** ↔ **Full Repo Tree** (edited files highlighted) |
+| `Space R d` / `Space R D` | Review Mode: toggle Diffview / open CodeDiff (VS Code diff engine) |
+| `Space R c` | Review Mode (normal/visual): add typed comment (`issue`/`suggestion`/`question`/`nit`) on any line |
+| `Space R l` / `Space R x` | Review Mode: list & jump to pending comments / remove comment on current line |
+| `Space R s` / `Space R i` | Review Mode: flush comment batch (`→ pi` Rex block or `→ gh` PR) / show review status |
+| `Space g d` | **Split + Go to definition** (keep caller & callee side-by-side) |
+| `Space f w` | **Stare at state**: grep symbol under cursor across repo (Telescope) |
+| `Space g S` | `git log -S <symbol>` pickaxe history (`Enter` opens commit in Diffview) |
+| `Ctrl-n` / `Ctrl-p` | **Universal Next / Prev** (repeats last nav: `Space n c` changes, `n e` diagnostics, `n q` quickfix, `n r` comments) |
 | `Space g g` | lazygit (stage, commit, push) |
 | `]c` / `[c` | Next / previous change in the file |
 | `Space h P` | Preview this change |

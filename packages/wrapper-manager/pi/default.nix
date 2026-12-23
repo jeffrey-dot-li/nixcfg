@@ -241,6 +241,7 @@
           "./extensions/queue-input-follow-up.ts",
           "./extensions/static-working-indicator.ts",
           "./extensions/session-info-status.ts",
+          "./extensions/thread-context.ts",
           "./extensions/undo-last-message.ts",
           "./extensions/clipboard-tools.ts",
           "./extensions/tool-timing.ts",

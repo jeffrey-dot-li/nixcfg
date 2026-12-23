@@ -89,25 +89,20 @@ async function launchInRex(rex: string, spec: LaunchSpec, pi: string): Promise<L
 	const envBinary = onPath("env") ?? "/usr/bin/env";
 	const command = ["--", envBinary, ...Object.entries(spec.env).map(([key, value]) => `${key}=${value}`), pi, ...spec.piArgs];
 	const env = envFlags(spec.env, "--env");
-	const block = process.env.REX_BLOCK;
-	if (block) {
-		// In Rex: a tab in the parent's own session, without taking focus.
-		const result = await run(rex, ["window", "new", "-s", block, spec.name, "--focus=false", "--cwd", spec.cwd, ...env, "--json", ...command]);
-		if (result.code !== 0) throw new Error(`rex window new failed: ${result.stderr.trim() || result.stdout.trim()}`);
-		const created = JSON.parse(result.stdout);
-		return { host: "rex", rexWindow: created.window_id ?? created.window?.window_id };
-	}
-	// Outside Rex (e.g. VS Code): a tab in the project's agents session, created on first use.
+	// Always place child agents in a dedicated "Subagents" Rex session (never in the
+	// parent's main session), so subagents stay inspectable on demand without cluttering
+	// the user's top-level tabs or firing top-level notifications.
+	const targetLabel = process.env.PI_AGENTS_REX_SESSION || "Subagents";
 	const listed = await run(rex, ["ls", "--json"]);
 	const sessions: Array<{ session_id: string; label?: string }> = listed.code === 0 ? (JSON.parse(listed.stdout).sessions ?? []) : [];
-	const existing = sessions.find((session) => session.label === spec.rexSessionLabel);
+	const existing = sessions.find((session) => session.label === targetLabel);
 	if (existing) {
 		const result = await run(rex, ["window", "new", "-s", existing.session_id, spec.name, "--focus=false", "--cwd", spec.cwd, ...env, "--json", ...command]);
 		if (result.code !== 0) throw new Error(`rex window new failed: ${result.stderr.trim() || result.stdout.trim()}`);
 		const created = JSON.parse(result.stdout);
 		return { host: "rex", rexSession: existing.session_id, rexWindow: created.window_id ?? created.window?.window_id };
 	}
-	const result = await run(rex, ["new", spec.rexSessionLabel, "--window", spec.name, "--cwd", spec.cwd, ...env, "--json", ...command]);
+	const result = await run(rex, ["new", targetLabel, "--window", spec.name, "--cwd", spec.cwd, ...env, "--json", ...command]);
 	if (result.code !== 0) throw new Error(`rex new failed: ${result.stderr.trim() || result.stdout.trim()}`);
 	const created = JSON.parse(result.stdout);
 	return { host: "rex", rexSession: created.session_id, rexWindow: created.initial_windows?.[0]?.window_id };

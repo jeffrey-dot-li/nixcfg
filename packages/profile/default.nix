@@ -73,6 +73,8 @@
   pi-vscode,
   # Shared Rex config (share/rex/init.lua) + `rex-config-link`.
   rex-config,
+  # Self-owned workflow CLIs (`review`, etc.)
+  workflow-tools,
   # tailscale,
   terraform,
   tflint,
