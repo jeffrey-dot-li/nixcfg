@@ -239,7 +239,8 @@ These replace the parts of the decisions above that they contradict.
 
 - **Two primitives and a link.** A *card* is something to keep track of: title, column, priority, one free-text note. A *thread* is a Pi session. Cards link to any number of threads and URLs, and threads to any number of cards. A thread has one *current card*, which its questions show up on. No agent types, no fixed fields, no enforced WIP limit.
 - **The board answers "what am I working on?"**, not "which agent just finished?". Cards stay where they are put; finishing only marks them. Threads without a card fold into one line. Rex's own notifications go off.
-- **One-off work gets its own thread** instead of the nearest idle agent: launched from anywhere, runs in the background, reports to the Inbox, and stops when dismissed. By default it investigates and drafts only.
+  As built: a question or a failure still *shows* the card in the Inbox, until it is answered or cleared; `board move <card> inbox` is how a thread says its work is ready for review. `/card` in Pi puts a session on a card, and a thread started from a card is given its note and links.
+- **One-off work gets its own thread** instead of the nearest idle agent: launched from anywhere, runs in the background, reports to the Inbox, and stops when dismissed. By default it investigates and drafts only; that is an instruction to the agent, not a lock.
 - **Project knowledge lives in a library, not in long-lived chats.** nixcfg has the machinery (`library.ts`); the contents are a private directory per machine, `~/.local/share/library`, made or fetched with `library init`. Agents report corrections, and only the Librarian edits.
 - **The Board Manager is now the Librarian**: one agent for the board and the library.
 

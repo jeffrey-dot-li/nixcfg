@@ -1,10 +1,10 @@
 package board
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -147,106 +147,174 @@ func TestRepoName(t *testing.T) {
 	}
 }
 
-func TestItemsAttention(t *testing.T) {
+func byID(b Board) map[string]Item {
+	out := map[string]Item{}
+	for _, it := range b.Items {
+		out[it.ID] = it
+	}
+	return out
+}
+
+func TestCardsStayPutUnlessAThreadAsks(t *testing.T) {
 	now := time.Now()
 	for _, tc := range []struct {
 		col, state string
 		acked      time.Time
 		want       string
+		finished   bool
 	}{
-		{"active", "working", now.Add(-time.Hour), "active"},
-		{"active", "idle", now.Add(-time.Hour), "active"},
-		{"active", "done", now.Add(-time.Hour), "inbox"},
-		{"active", "blocked", now.Add(-time.Hour), "inbox"},
-		{"active", "error", now.Add(-time.Hour), "inbox"},
-		{"active", "done", now.Add(time.Second), "active"},   // Dismissed since.
-		{"blocked", "done", now.Add(time.Second), "blocked"}, // Finished, then moved.
-		{"blocked", "done", now.Add(-time.Hour), "inbox"},    // Finished again after that.
+		{"active", Working, now.Add(-time.Hour), "active", false},
+		{"active", Done, now.Add(-time.Hour), "active", true},
+		{"active", Done, now.Add(time.Second), "active", false}, // Dismissed since.
+		{"active", Asking, now.Add(-time.Hour), "inbox", false},
+		{"active", Failed, now.Add(-time.Hour), "inbox", false},
+		{"active", Asking, now.Add(time.Second), "active", false},
+		{"blocked", Done, now.Add(-time.Hour), "blocked", true},
+		{"blocked", Asking, now.Add(-time.Hour), "inbox", false},
 	} {
-		f := &File{Cards: []Card{{ID: "c", Col: tc.col, SessionID: "s", AckedAt: tc.acked}}}
-		got := Items(f, Live{Pis: []LivePi{pi("b", "s", tc.state, now)}}, noTitle)
-		if len(got) != 1 || got[0].Column != tc.want {
-			t.Errorf("%s card, %s: %+v, want column %s", tc.col, tc.state, got, tc.want)
+		f := &File{Cards: []Card{{ID: "c", Col: tc.col, AckedAt: tc.acked, Threads: []Thread{{Session: "s0"}, {Session: "s"}}}}}
+		got := Join(f, Live{Pis: []LivePi{pi("b", "s", tc.state, now)}}, noTitle).Items[0]
+		if got.Column != tc.want || got.Finished != tc.finished {
+			t.Errorf("%s card, %s: in %s, finished %v; want %s, %v", tc.col, tc.state, got.Column, got.Finished, tc.want, tc.finished)
 		}
 	}
 }
 
-func TestItemsStates(t *testing.T) {
+func TestAQuestionShowsOnTheCurrentCardOnly(t *testing.T) {
+	setup(t)
+	th := Thread{Session: "s"}
+	first, _ := Add(Card{Title: "first", Col: "active", Threads: []Thread{th}})
+	second, _ := Add(Card{Title: "second", Col: "active", Threads: []Thread{th}})
+	live := Live{Pis: []LivePi{pi("b", "s", Asking, time.Now().Add(time.Hour))}}
+	columns := func() (string, string) {
+		f, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := byID(Join(f, live, noTitle))
+		return got[first.ID].Column, got[second.ID].Column
+	}
+	if a, b := columns(); a != "active" || b != "inbox" {
+		t.Errorf("linked last to second: %s, %s", a, b)
+	}
+	if err := Link(first.ID, th); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := columns(); a != "inbox" || b != "active" {
+		t.Errorf("linked again to first: %s, %s", a, b)
+	}
+	if err := Move(first.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := columns(); a != "done" || b != "inbox" {
+		t.Errorf("first is done: %s, %s", a, b)
+	}
+}
+
+func TestThreadsWithoutACard(t *testing.T) {
 	now := time.Now()
 	f := &File{
-		Cards: []Card{
-			{ID: "new", Col: "todo"},
-			{ID: "asleep", Col: "active", SessionID: "s1"},
-			{ID: "starting", Col: "active", SessionID: "s2", RexBlock: "b2"},
-			{ID: "fresh", Col: "active", SessionID: "s3", RexBlock: "b3"},
-		},
-		Dismissed: map[string]time.Time{"seen": now.Add(time.Second)},
+		Cards:   []Card{{ID: "c", Col: "active", Threads: []Thread{{Session: "s1"}, {Session: "s2", Block: "b2"}, {Session: "s3", Block: "b3"}}}},
+		OneOffs: []OneOff{{Thread: Thread{Session: "busy"}}, {Thread: Thread{Session: "answered"}}, {Thread: Thread{Session: "gone"}}, {Thread: Thread{Session: "old"}, Closed: true}},
 	}
 	live := Live{
 		Pis: []LivePi{
-			pi("b3", "", "idle", now), // No message yet, so it has no session to report.
-			pi("b4", "mgr", "done", now),
-			pi("b5", "kid", "done", now),
-			pi("b6", "loose", "done", now),
-			pi("b7", "seen", "done", now),
+			pi("b3", "", Idle, now), // No message yet, so it has no session to report.
+			pi("b4", "lib", Done, now), pi("b5", "kid", Asking, now),
+			pi("b6", "loose", Done, now), pi("b7", "asks", Asking, now),
+			pi("b8", "busy", Working, now), pi("b9", "answered", Done, now),
 		},
-		Open: map[string]string{"b2": "r"}, Librarian: "mgr", ChildIDs: map[string]bool{"kid": true},
+		Open: map[string]string{"b2": "r"}, Librarian: "lib", ChildIDs: map[string]bool{"kid": true},
 		Children: map[string][]Child{"loose": {{Name: "helper"}}},
 	}
-	got := map[string]Item{}
-	for _, it := range Items(f, live, noTitle) {
-		got[it.ID] = it
+	b := Join(f, live, noTitle)
+	got := byID(b)
+	var states []string
+	for _, v := range got["c"].Threads {
+		states = append(states, v.State)
 	}
-	if len(got) != 5 {
-		t.Errorf("got %d items; the Librarian, child agents and dismissed Pis must not be listed", len(got))
+	if want := []string{Asleep, Idle, Idle}; !slices.Equal(states, want) {
+		t.Errorf("thread states %v, want %v", states, want)
 	}
-	for id, state := range map[string]string{"new": "", "asleep": "asleep", "starting": "idle", "fresh": "idle", "pi-loose": "done"} {
-		if got[id].State != state {
-			t.Errorf("%s is %q, want %q", id, got[id].State, state)
+	for id, kind := range map[string]string{"pi-asks": "thread", "pi-answered": "one-off", "pi-gone": "one-off"} {
+		if got[id].Kind != kind || got[id].Column != "inbox" {
+			t.Errorf("%s: %+v", id, got[id])
 		}
 	}
-	if it := got["pi-loose"]; !it.Untracked || it.Column != "inbox" || len(it.Children) != 1 {
-		t.Errorf("running Pi without a card: %+v", it)
+	if len(got) != 4 {
+		t.Errorf("%d items, want the card and three in the inbox", len(got))
 	}
-	live.Pis[4].Since = now.Add(time.Minute)
-	if again := Items(f, live, noTitle); len(again) != 6 {
-		t.Error("a dismissed Pi did not come back when it finished again")
+	var loose []string
+	for _, v := range b.Loose {
+		loose = append(loose, v.Session)
+	}
+	if want := []string{"loose", "busy"}; !slices.Equal(loose, want) && !slices.Equal(loose, []string{"busy", "loose"}) {
+		t.Errorf("loose threads %v, want %v", loose, want)
 	}
 }
 
-func TestWIPCap(t *testing.T) {
+func TestLinkingAOneOffKeepsIt(t *testing.T) {
 	setup(t)
-	var last Card
-	for range WIPCap {
-		if _, err := Add(Card{Title: "x", Col: "active"}, false); err != nil {
-			t.Fatal(err)
-		}
+	if err := Mutate(func(f *File) error { f.OneOffs = []OneOff{{Thread: Thread{Session: "s"}}}; return nil }); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := Add(Card{Title: "x", Col: "active"}, false); !errors.Is(err, ErrWIP) {
-		t.Errorf("adding over the cap: %v", err)
+	c, _ := Add(Card{Title: "x"})
+	if err := Link(c.ID, Thread{Session: "s"}); err != nil {
+		t.Fatal(err)
 	}
-	last, _ = Add(Card{Title: "x"}, false)
-	if err := Move(last.ID, "active", "", false); !errors.Is(err, ErrWIP) {
-		t.Errorf("moving over the cap: %v", err)
+	if f, _ := Load(); len(f.OneOffs) != 0 || len(f.Cards[0].Threads) != 1 {
+		t.Errorf("after linking: %+v", f)
 	}
-	if err := Move(last.ID, "active", "", true); err != nil {
-		t.Errorf("forced: %v", err)
+	if err := Unlink(c.ID, "s"); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := Load(); len(f.Cards[0].Threads) != 0 || len(f.Current) != 0 {
+		t.Errorf("after unlinking: %+v", f)
+	}
+}
+
+func TestNotes(t *testing.T) {
+	setup(t)
+	c, _ := Add(Card{Title: "x", Note: "mine"})
+	if err := AppendNote(c.ID, "theirs"); err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := Load(); f.Cards[0].Note != "mine\n"+time.Now().Format("Jan 2")+": theirs" {
+		t.Errorf("note is %q", f.Cards[0].Note)
+	}
+}
+
+func TestVersion1BoardsAreKept(t *testing.T) {
+	setup(t)
+	old := `{"version":1,"cards":[{"id":"a","title":"T","priority":"P0","col":"active","dir":"/w","pi_session_id":"s","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]}`
+	if err := os.MkdirAll(StateDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(boardPath(), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Cards[0].Threads; len(got) != 1 || got[0].Session != "s" || got[0].Dir != "/w" || got[0].Title != "T" {
+		t.Errorf("threads after the upgrade: %+v", got)
 	}
 }
 
 func TestInputIsChecked(t *testing.T) {
 	setup(t)
-	c, err := Add(Card{Title: "x"}, false)
+	c, err := Add(Card{Title: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if Move(c.ID, "actve", "", false) == nil {
+	if Move(c.ID, "actve", "") == nil {
 		t.Error("moved to a column that does not exist")
 	}
 	if SetPriority(c.ID, "P9") == nil {
 		t.Error("set a priority that does not exist")
 	}
-	if _, err := Add(Card{Title: "  "}, false); err == nil {
+	if _, err := Add(Card{Title: "  "}); err == nil {
 		t.Error("added a card without a title")
 	}
 }
@@ -258,7 +326,7 @@ func TestConcurrentWritesAreKept(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := Add(Card{Title: "x"}, false); err != nil {
+			if _, err := Add(Card{Title: "x"}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -271,13 +339,13 @@ func TestConcurrentWritesAreKept(t *testing.T) {
 
 func TestDamagedBoardIsNotOverwritten(t *testing.T) {
 	setup(t)
-	if _, err := Add(Card{Title: "x"}, false); err != nil {
+	if _, err := Add(Card{Title: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(boardPath(), []byte(`{"cards":[`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Add(Card{Title: "y"}, false); err == nil {
+	if _, err := Add(Card{Title: "y"}); err == nil {
 		t.Error("wrote over a board that could not be read")
 	}
 }

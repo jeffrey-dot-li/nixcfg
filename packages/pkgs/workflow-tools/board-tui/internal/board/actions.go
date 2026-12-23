@@ -17,118 +17,98 @@ import (
 // ErrWorking is returned instead of stopping an agent in the middle of a run.
 var ErrWorking = errors.New("the agent is working")
 
-// Track puts a running Pi that has no card on the board, in the given column.
-func Track(it Item, col string, force bool) (Card, error) {
-	return Add(Card{Title: it.Title, Col: col, Repo: it.Repo, Dir: it.Dir, SessionID: it.SessionID}, force)
-}
+// oneOffSession is the Rex session one-offs run in, out of the way.
+const oneOffSession = "One-offs"
 
-// TrackSession puts a stored session on the board.
-func TrackSession(s Session, col string, force bool) (Card, error) {
-	return Add(Card{Title: s.Title, Col: col, Repo: s.Repo, Dir: s.Dir, SessionID: s.ID}, force)
-}
-
-// MoveItem moves a card, creating it first for a running Pi without one.
-func MoveItem(it Item, col, waitingOn string, force bool) error {
-	if !it.Untracked {
-		return Move(it.ID, col, waitingOn, force)
+// Dismiss clears an item's marks, or puts away a one-off with its process. A
+// card in the Inbox goes back to where it belongs until it needs you again.
+func Dismiss(it Item) error {
+	switch it.Kind {
+	case "card":
+		return Edit(it.ID, func(_ *File, c *Card) error {
+			c.AckedAt = time.Now()
+			if c.Col == "inbox" {
+				c.Col = "active"
+			}
+			return nil
+		})
+	case "one-off":
+		return CloseOneOff(it.Threads[0], false)
 	}
-	c, err := Track(it, col, force)
-	if err != nil || waitingOn == "" {
-		return err
-	}
-	return Edit(c.ID, func(_ *File, c *Card) error { c.WaitingOn = waitingOn; return nil })
+	return errors.New("it still waits for an answer: open it, or put it on a card")
 }
 
-// Dismiss takes items out of the Inbox without replying. A card goes back to its
-// column until its agent needs you again; a running Pi without a card is hidden
-// from the board until it does something new.
-func Dismiss(items ...Item) error {
-	for _, it := range items {
-		if err := dismiss(it); err != nil {
+// CloseOneOff stops a one-off and takes it off the board. Its session stays.
+func CloseOneOff(v ThreadView, force bool) error {
+	if v.Pi != nil {
+		if err := Sleep(v, force); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-
-// Stale lists the agents without a card that finished over a day ago.
-func Stale(items []Item) []Item {
-	var out []Item
-	for _, it := range items {
-		if it.Untracked && it.State == "done" && time.Since(it.Since) > 24*time.Hour {
-			out = append(out, it)
-		}
-	}
-	return out
-}
-
-func dismiss(it Item) error {
-	if it.Untracked {
-		return Mutate(func(f *File) error {
-			if f.Dismissed == nil {
-				f.Dismissed = map[string]time.Time{}
+	return Mutate(func(f *File) error {
+		for i := range f.OneOffs {
+			if f.OneOffs[i].Session == v.Session {
+				f.OneOffs[i].Closed, f.OneOffs[i].Block = true, ""
 			}
-			f.Dismissed[it.SessionID] = time.Now()
-			return nil
-		})
-	}
-	return Edit(it.ID, func(_ *File, c *Card) error {
-		c.AckedAt = time.Now()
-		if c.Col == "inbox" {
-			c.Col = "active"
 		}
 		return nil
 	})
 }
 
-// Open shows an item's thread: it focuses the running Pi, or reopens the
-// session in a new window. It returns what it did.
-func Open(it Item) (string, error) {
-	if it.Pi != nil {
-		return "Focused " + it.Title, focus(*it.Pi)
+// Open shows a thread: it goes to the running Pi, or reopens the session in a
+// new window. card, if any, becomes the thread's current card.
+func Open(v ThreadView, card string) (string, error) {
+	if card != "" {
+		if err := Mutate(func(f *File) error { f.setCurrent(v.Session, card); return nil }); err != nil {
+			return "", err
+		}
 	}
-	if it.starting != "" {
-		return "Focused " + it.Title, focus(LivePi{Block: it.RexBlock, RexSession: it.starting})
+	if v.Pi != nil {
+		return "Went to " + v.Title, focus(*v.Pi)
 	}
-	if it.SessionID == "" {
-		return "", errors.New("not started yet: choose a directory to start it in")
+	if v.starting != "" {
+		return "Went to " + v.Title, show(v.starting, v.Block)
 	}
-	args := []string{"--session-id", it.SessionID, "--name", it.Title}
-	if path := SessionFile(it.SessionID); path != "" {
+	args := []string{"--session-id", v.Session, "--name", v.Title}
+	if path := SessionFile(v.Session); path != "" {
 		args = []string{"--session", path}
 	}
-	block, err := spawn(it.Title, it.Dir, args)
-	if block != "" && !it.Untracked {
-		err = errors.Join(err, Edit(it.ID, func(_ *File, c *Card) error { c.RexBlock = block; return nil }))
+	block, err := spawn(v.Title, v.Dir, args)
+	if block != "" && card != "" {
+		err = errors.Join(err, Edit(card, func(f *File, c *Card) error {
+			v.Thread.Block = block
+			f.link(c, v.Thread)
+			return nil
+		}))
 	}
-	return "Reopened " + it.Title, err
+	return "Reopened " + v.Title, err
 }
 
-// OpenSession shows a stored session. A session that is already open is
-// focused: two Pis on one session would both write to its file.
-func OpenSession(s Session) (msg, block string, err error) {
+// OpenSession shows a stored session. A session that is already open is gone
+// to: two Pis on one session would both write to its file.
+func OpenSession(s Session) (string, error) {
 	live, err := LoadLive()
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	for _, p := range live.Pis {
 		if p.SessionID() == s.ID {
-			return "Focused " + s.Title, p.Block, focus(p)
+			return "Went to " + s.Title, focus(p)
 		}
 	}
-	block, err = spawn(s.Title, s.Dir, []string{"--session", s.Path})
-	return "Reopened " + s.Title, block, err
+	_, err = spawn(s.Title, s.Dir, []string{"--session", s.Path})
+	return "Reopened " + s.Title, err
 }
 
-// StartOptions says where a card's work happens.
+// StartOptions says where a new thread works.
 type StartOptions struct {
 	Dir      string // The repository or directory to work in.
 	Worktree bool   // Make a managed worktree of it instead of using it directly.
 	Base     string // What the worktree starts from; default the main branch.
-	Force    bool   // Ignore the WIP cap.
+	Branch   string // The worktree's branch; default from the card's title.
 }
 
-// Start opens a new Pi for a card and makes the card active.
+// Start opens a new thread on a card, and makes a todo active.
 func Start(id string, o StartOptions) (string, error) {
 	f, err := Load()
 	if err != nil {
@@ -138,46 +118,145 @@ func Start(id string, o StartOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if c.SessionID != "" {
-		return "", fmt.Errorf("[%s] has already been started", c.ID)
+	dir, err := workDir(o.Dir)
+	if err != nil {
+		return "", err
 	}
-	if c.Col != "active" && !o.Force {
-		if err := f.checkWIP(c.ID); err != nil {
+	if o.Worktree {
+		if o.Branch == "" {
+			o.Branch = "task/" + slug(c.Title)
+		}
+		if dir, err = createWorktree(dir, o.Branch, o.Base, c.Title); err != nil {
 			return "", err
 		}
 	}
-	dir, branch := o.Dir, c.Branch
-	if dir == "" {
-		dir = c.Dir
+	t := Thread{Session: newUUID(), Title: c.Title, Dir: dir}
+	block, showErr := spawn(c.Title, dir, []string{"--session-id", t.Session, "--name", c.Title, "--append-system-prompt", cardPrompt(*c)})
+	if block == "" {
+		return "", showErr
 	}
+	t.Block = block
+	err = Edit(c.ID, func(f *File, c *Card) error {
+		if c.Col == "todo" {
+			c.Col = "active"
+		}
+		f.link(c, t)
+		return nil
+	})
+	return "Started " + c.Title + " in " + ShortDir(dir), errors.Join(err, showErr)
+}
+
+func workDir(dir string) (string, error) {
 	if dir == "" {
-		return "", errors.New("choose a directory to start in")
+		return "", errors.New("choose a directory to work in")
 	}
-	if dir, err = filepath.Abs(ExpandHome(dir)); err != nil {
+	dir, err := filepath.Abs(ExpandHome(dir))
+	if err != nil {
 		return "", err
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("%s is not a directory", dir)
 	}
-	if o.Worktree {
-		if branch == "" {
-			branch = "task/" + slug(c.Title)
-		}
-		if dir, err = createWorktree(dir, branch, o.Base, c.Title); err != nil {
-			return "", err
+	return dir, nil
+}
+
+// cardPrompt tells a new thread what it is for, so that it needs no old chat.
+func cardPrompt(c Card) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "This session works on card %s of the user's board: %s\n", c.ID, c.Title)
+	if c.Note != "" {
+		fmt.Fprintf(&b, "\nThe card's note:\n%s\n", c.Note)
+	}
+	if len(c.URLs) > 0 {
+		fmt.Fprintf(&b, "\nLinks:\n%s\n", strings.Join(c.URLs, "\n"))
+	}
+	fmt.Fprintf(&b, `
+When something changes that the user would want to know when coming back to this
+in a week (a decision, a result, what is next), record it in one line:
+board note %s --append "<text>"
+Link a pull request you open: board link %s <url>
+When the work is ready for the user's review: board move %s inbox
+`, c.ID, c.ID, c.ID)
+	return b.String()
+}
+
+const oneOffPrompt = `This session was started for one question, and works in the background: the
+user reads only your last message, on their board. Put the answer first, then
+what it rests on, and what you could not find out. For a pull request: what it
+does, the risks with file and line, and draft comments.
+Investigate and draft only. Do not post, push, merge, or change files, clusters
+or other shared systems. If the task needs that, say what you would do instead.`
+
+// Ask starts a one-off in the background.
+func Ask(prompt, dir string) (OneOff, error) {
+	o := OneOff{Prompt: strings.TrimSpace(prompt), StartedAt: time.Now()}
+	if o.Prompt == "" {
+		return o, errors.New("ask something")
+	}
+	dir, err := workDir(dir)
+	if err != nil {
+		return o, err
+	}
+	pi, err := exec.LookPath("pi")
+	if err != nil {
+		return o, err
+	}
+	o.Thread = Thread{Session: newUUID(), Title: oneLine(o.Prompt, 80), Dir: dir}
+	command := []string{pi, "--session-id", o.Session, "--name", o.Title, "--append-system-prompt", oneOffPrompt, "--", o.Prompt}
+	args := []string{"window", "new", "-s", oneOffSession, oneLine(o.Title, 40), "--focus=false", "--cwd", dir, "--json", "--"}
+	if !hasRexSession(oneOffSession) {
+		args = []string{"new", oneOffSession, "--window", oneLine(o.Title, 40), "--cwd", dir, "--json", "--"}
+	}
+	out, err := rex(10*time.Second, append(args, command...)...)
+	if err != nil {
+		return o, err
+	}
+	var res struct {
+		Blocks  []string `json:"block_ids"`
+		Windows []struct {
+			Blocks []string `json:"block_ids"`
+		} `json:"initial_windows"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		return o, fmt.Errorf("rex: %w", err)
+	}
+	if len(res.Windows) > 0 {
+		res.Blocks = res.Windows[0].Blocks
+	}
+	if len(res.Blocks) == 0 {
+		return o, fmt.Errorf("rex: unexpected output %q", oneLine(string(out), 100))
+	}
+	o.Block = res.Blocks[0]
+	return o, Mutate(func(f *File) error { f.OneOffs = append(f.OneOffs, o); return nil })
+}
+
+func hasRexSession(label string) bool {
+	out, err := rex(5*time.Second, "ls", "--json")
+	if err != nil {
+		return false
+	}
+	var res struct {
+		Sessions []struct {
+			Label string `json:"label"`
+		} `json:"sessions"`
+	}
+	_ = json.Unmarshal(out, &res)
+	for _, s := range res.Sessions {
+		if s.Label == label {
+			return true
 		}
 	}
-	session := newUUID()
-	block, showErr := spawn(c.Title, dir, []string{"--session-id", session, "--name", c.Title})
-	if block == "" {
-		return "", showErr
+	return false
+}
+
+// OpenLibrarian opens the Librarian beside the board.
+func OpenLibrarian() error {
+	args := []string{"split", "--ratio", "35"}
+	if self := os.Getenv("REX_BLOCK"); self != "" {
+		args = append(args, "-b", self)
 	}
-	err = Edit(c.ID, func(_ *File, c *Card) error {
-		c.Col, c.Dir, c.Repo, c.Branch = "active", dir, RepoName(dir), branch
-		c.SessionID, c.RexBlock, c.AckedAt = session, block, time.Now()
-		return nil
-	})
-	return "Started " + c.Title + " in " + ShortDir(dir), errors.Join(err, showErr)
+	_, err := rex(5*time.Second, append(args, "--", sibling("board"), "librarian")...)
+	return err
 }
 
 func createWorktree(repo, branch, base, goal string) (string, error) {
@@ -215,15 +294,15 @@ func sibling(name string) string {
 	return name
 }
 
-// Sleep stops an item's Pi to free its memory. The session stays, so Open
+// Sleep stops a thread's Pi to free its memory. The session stays, so Open
 // brings the thread back.
-func Sleep(it Item, force bool) error {
+func Sleep(it ThreadView, force bool) error {
 	if it.Pi == nil {
 		return errors.New("nothing is running")
 	}
-	busy := it.Pi.State == "working"
+	busy := it.Pi.State == Working
 	for _, ch := range it.Children {
-		busy = busy || ch.State == "working"
+		busy = busy || ch.State == Working
 	}
 	if busy && !force {
 		return ErrWorking
@@ -242,14 +321,14 @@ func Sleep(it Item, force bool) error {
 	return fmt.Errorf("pi (pid %d) did not exit", it.Pi.PID)
 }
 
-// Reply submits a prompt to an item's running Pi.
-func Reply(it Item, text string) error {
+// Reply submits a prompt to a thread's running Pi.
+func Reply(it ThreadView, text string) error {
 	switch {
 	case strings.TrimSpace(text) == "":
 		return errors.New("empty reply")
 	case it.Pi == nil:
 		return errors.New("not running: open it first")
-	case it.State == "blocked":
+	case it.State == Asking:
 		// Its dialog has the keyboard, so typed text would answer that instead.
 		return errors.New("it is asking a question: open it to answer")
 	}

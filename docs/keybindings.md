@@ -60,6 +60,7 @@ tool output and acted as Tab. Use Ctrl-O / Ctrl-I in Neovim directly.)
 | ⇧⌘R | Rex | Rename tab |
 | ⇧⌘V | Rex | Paste the clipboard image as a file path, uploading it to the pane's server first; pi attaches it ([rex-image-paste](https://github.com/pablasso/rex-image-paste)) |
 | ⇧⌘N | Rex | Add a todo to the board |
+| ⇧⌘O | Rex | Ask a one-off agent; its answer comes to the inbox |
 | ⇧⌘I | Rex | Show or hide the inbox over the current window |
 | ⇧⌘E | Rex | Pick a file and type its `@path` into the focused pane |
 | ⇧⌘G | Rex | Open Neovim beside the focused pane, in its directory |

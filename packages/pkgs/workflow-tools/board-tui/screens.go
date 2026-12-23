@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	minColumn   = 26
-	detailLines = 9
+	minColumn = 26
+	noteLines = 3 // Of a card's note on the board.
 )
 
 var columnNames = map[string]string{
@@ -22,20 +22,58 @@ var columnNames = map[string]string{
 
 func stateSpan(state string) span {
 	switch state {
-	case "working":
+	case board.Working:
 		return span{"● working", colGreen, true}
-	case "blocked":
+	case board.Asking:
 		return span{"? asks you", colOrange, true}
-	case "done":
+	case board.Done:
 		return span{"✓ finished", colBlue, true}
-	case "error":
-		return span{"✗ error", colRed, true}
-	case "idle":
-		return span{"○ idle", colText, false}
-	case "asleep":
+	case board.Failed:
+		return span{"✗ failed", colRed, true}
+	case board.Asleep:
 		return span{"z asleep", colMuted, false}
 	}
-	return span{"· not started", colMuted, false}
+	return span{"○ idle", colText, false}
+}
+
+// summary says in one span how a card's threads are doing.
+func summary(it board.Item) span {
+	if it.Needs != nil {
+		return stateSpan(it.Needs.State)
+	}
+	n := map[string]int{}
+	for _, v := range it.Threads {
+		n[v.State]++
+	}
+	count := func(state string) span {
+		s := stateSpan(state)
+		if n[state] > 1 {
+			icon, word, _ := strings.Cut(s.text, " ")
+			s.text = fmt.Sprintf("%s %d %s", icon, n[state], word)
+		}
+		return s
+	}
+	switch {
+	case len(it.Threads) == 0:
+		return span{"", colMuted, false}
+	case n[board.Working] > 0:
+		return count(board.Working)
+	case it.Finished:
+		return count(board.Done)
+	case n[board.Asleep] == len(it.Threads):
+		return stateSpan(board.Asleep)
+	}
+	return stateSpan(board.Idle)
+}
+
+// shortURL names a link: "PR tax#7329" for a pull request.
+func shortURL(url string) string {
+	rest := strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
+	parts := strings.Split(rest, "/")
+	if len(parts) >= 5 && parts[0] == "github.com" && parts[3] == "pull" {
+		return "PR " + parts[2] + "#" + parts[4]
+	}
+	return rest
 }
 
 func prioritySpan(p string) span {
@@ -57,7 +95,7 @@ func (m model) draw() ([]string, []zone) {
 	header, zones := m.drawHeader()
 	footer := m.drawFooter()
 	var details []string
-	if m.details && (m.view == viewBoard || m.view == viewSessions) && m.height >= 20 {
+	if m.details && m.view != viewPlaces && m.view != viewHelp && m.view != viewPick && m.height >= 20 {
 		details = m.drawDetails()
 	}
 	h := m.height - 1 - len(footer) - len(details)
@@ -72,6 +110,12 @@ func (m model) draw() ([]string, []zone) {
 		body, bodyZones = m.drawPlaces(h)
 	case viewHelp:
 		body = drawHelp(m.width)
+	case viewCard:
+		body, bodyZones = m.drawCardView(h)
+	case viewLoose:
+		body, bodyZones = m.drawLoose(h)
+	case viewPick:
+		body, bodyZones = m.drawPick(h)
 	}
 	for _, z := range bodyZones {
 		z.y0, z.y1 = z.y0+1, min(z.y1, h)+1
@@ -89,6 +133,17 @@ func (m model) drawHeader() (string, []zone) {
 	switch {
 	case m.view == viewPlaces:
 		left = []span{{" Start: ", colAccent, true}, {m.starting.Title, colStrong, true}}
+		if m.question != "" {
+			left = []span{{" One-off: ", colAccent, true}, {m.question, colStrong, true}}
+		}
+	case m.view == viewCard:
+		left = []span{{" Card", colAccent, true}}
+		buttons = []button{{"Back esc", "esc"}}
+	case m.view == viewLoose:
+		left = []span{{" Threads on no card", colAccent, true}}
+		buttons = []button{{"Back esc", "esc"}}
+	case m.view == viewPick:
+		left = []span{{" Put on a card: ", colAccent, true}, {m.thread.Title, colStrong, true}}
 	case m.view == viewSessions:
 		left = []span{{" Sessions", colAccent, true}}
 		buttons = []button{{"Back to board s", "s"}}
@@ -100,7 +155,7 @@ func (m model) drawHeader() (string, []zone) {
 		if m.more {
 			more = "Less m"
 		}
-		buttons = []button{{"+Todo n", "n"}, {more, "m"}, {"Sessions s", "s"}, {"Help ?", "?"}}
+		buttons = []button{{"+Todo n", "n"}, {"One-off o", "o"}, {more, "m"}, {"Sessions s", "s"}, {"Librarian g", "g"}, {"Help ?", "?"}}
 	}
 	var right []span
 	total := 0
@@ -127,8 +182,17 @@ func (m model) drawFooter() []string {
 		}
 	case m.view == viewPlaces:
 		hints = "Enter start · Tab worktree on/off · type to filter or enter a path · Esc cancel"
+		if m.question != "" {
+			hints = "Enter ask · type to filter or enter a path · Esc cancel"
+		}
+	case m.view == viewCard:
+		hints = "Enter open · n new thread · + link · e edit · r reply · x take off · z sleep · d done · Space details"
+	case m.view == viewLoose:
+		hints = "Enter open · a put on a card · r reply · z sleep · Space details · Esc back"
+	case m.view == viewPick:
+		hints = "Enter choose · type to filter or name a new card · Esc cancel"
 	case m.view == viewSessions:
-		hints = "Enter open · / search · ←→ repo · a add to board · Space details · o older · s board · q quit"
+		hints = "Enter open · / search · ←→ repo · a put on a card · Space details · o older · s board · q quit"
 	case m.view == viewHelp:
 		hints = "any key to go back"
 	default:
@@ -139,16 +203,9 @@ func (m model) drawFooter() []string {
 	switch {
 	case m.asking != "":
 		label := map[string]string{
-			"todo": "New todo", "rename": "Title", "reply": "Reply", "blocked": "Waiting on", "filter": "Search",
+			"todo": "New todo", "one-off": "Ask", "link": "URL", "reply": "Reply", "blocked": "Waiting on", "filter": "Search",
 		}[m.asking]
-		in := m.input
-		in.Width = max(m.width-len(label)-5, 5)
-		in.TextStyle = lipgloss.NewStyle().Background(colCard).Foreground(colStrong)
-		in.Cursor.Style = lipgloss.NewStyle().Foreground(colStrong)
-		in.Cursor.TextStyle = in.TextStyle
-		text := ansi.Truncate(in.View(), m.width-len(label)-3, "")
-		pad := m.width - len(label) - 3 - ansi.StringWidth(text)
-		return []string{line(len(label)+3, colCard, span{" " + label + ": ", colAccent, true}) + text + line(pad, colCard), bottom}
+		return []string{m.inputRow(" " + label + ": "), bottom}
 	case m.message != "":
 		fg := colGreen
 		if m.failed {
@@ -172,30 +229,67 @@ func (m model) boardHints() string {
 		if m.inboxOnly {
 			return "nothing needs you · Esc close"
 		}
-		return "n new todo · s past sessions · m more columns · ? help · q quit"
+		return "n new todo · o one-off · s past threads · m more columns · ? help · q quit"
+	}
+	if it.Kind != "card" {
+		hints := "Enter open · a put on a card · Space read it"
+		if it.Kind == "one-off" {
+			hints = "Space read it · r reply · x put away · a put on a card · Enter open"
+		}
+		return hints + " · ? all keys"
 	}
 	open := "Enter open"
-	if it.SessionID == "" {
-		open = "Enter start"
+	switch len(it.Threads) {
+	case 0:
+		open = "Enter start a thread"
+	case 1:
+	default:
+		open = "Enter threads"
 	}
-	hints := []string{open}
-	if it.Pi != nil && it.State != "blocked" {
-		hints = append(hints, "r reply")
+	hints := []string{open, "e edit", "c card"}
+	if it.Finished || it.Column == "inbox" {
+		hints = append(hints, "x clear mark")
 	}
-	if it.Column == "inbox" {
-		hints = append(hints, "x dismiss")
+	return strings.Join(append(hints, "d done", "b blocked", "Space details", "? all keys"), " · ")
+}
+
+// looseLine folds the threads on no card into one line.
+func (m model) looseLine() string {
+	threads, asked := 0, 0
+	for _, v := range m.board.Loose {
+		if m.board.OneOffs[v.Session] {
+			asked++
+		} else {
+			threads++
+		}
 	}
-	if it.Untracked {
-		hints = append(hints, "a add to board")
+	var parts []string
+	if asked > 0 {
+		parts = append(parts, fmt.Sprintf("%d one-off%s working", asked, plural(asked)))
 	}
-	hints = append(hints, "d done", "b blocked")
-	if it.Pi != nil {
-		hints = append(hints, "z sleep")
+	if threads > 0 {
+		parts = append(parts, fmt.Sprintf("%d thread%s on no card", threads, plural(threads)))
 	}
-	return strings.Join(append(hints, "Space details", "? all keys"), " · ")
+	return strings.Join(parts, " · ")
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }
 
 func (m model) drawBoard(h int) ([]string, []zone) {
+	if text := m.looseLine(); text != "" && !m.inboxOnly && h > 6 {
+		rows, zones := m.drawColumns(h - 1)
+		zones = append(zones, zone{x1: m.width, y0: h - 1, y1: h, key: "u"})
+		return append(rows, split(m.width, colBg, []span{{"  " + text, colText, false}}, []span{{"show u ", colMuted, false}})), zones
+	}
+	return m.drawColumns(h)
+}
+
+func (m model) drawColumns(h int) ([]string, []zone) {
 	cols := m.columns()
 	// Show as many columns as fit, scrolled so the selected one is visible.
 	n := min(max(m.width/minColumn, 1), len(cols))
@@ -235,15 +329,6 @@ func (m model) drawColumn(ci, w, h int, moreLeft, moreRight bool) ([]string, []z
 	name := m.columns()[ci]
 	list := m.inColumn(name)
 	count := fmt.Sprintf("%d ", len(list))
-	if name == "active" {
-		tracked := 0
-		for _, it := range m.items {
-			if it.Col == "active" && !it.Untracked {
-				tracked++
-			}
-		}
-		count = fmt.Sprintf("%d · limit %d/%d ", len(list), tracked, board.WIPCap)
-	}
 	fg, title := colText, columnNames[name]
 	if ci == m.col {
 		fg = colAccent
@@ -259,7 +344,7 @@ func (m model) drawColumn(ci, w, h int, moreLeft, moreRight bool) ([]string, []z
 
 	if len(list) == 0 {
 		text := map[string]string{
-			"active": "Nothing running.", "inbox": "Nothing needs you.", "blocked": "Nothing waiting on others.",
+			"active": "Nothing in progress.", "inbox": "Nothing needs you.", "blocked": "Nothing waiting on others.",
 			"todo": "Press n to add one.", "done": "Nothing finished yet.",
 		}[name]
 		if !m.loaded {
@@ -304,7 +389,7 @@ func drawCard(it board.Item, w int, selected bool) []string {
 	if selected {
 		bg = colSelected
 	}
-	state := stateSpan(it.State)
+	state := summary(it)
 	bar := span{"▌", state.fg, false}
 	inner := w - 3
 	row := func(spans ...span) string {
@@ -312,44 +397,204 @@ func drawCard(it board.Item, w int, selected bool) []string {
 	}
 
 	right := prioritySpan(it.Priority)
-	if it.Untracked {
-		right = span{"no card", colMuted, false}
+	if it.Kind != "card" {
+		right = span{map[string]string{"one-off": "one-off", "thread": "no card"}[it.Kind], colMuted, false}
 	}
 	left := []span{state}
-	if age := board.Age(it.Since); age != "" {
+	if age := board.Age(it.Since); age != "" && state.text != "" {
 		left = append(left, span{" " + age, colMuted, false})
 	}
-	top := split(w-3, bg, left, []span{right, {" ", colText, false}})
-	rows := []string{line(2, bg, bar) + top + line(1, colPanel)}
+	if it.Repo != "" {
+		sep := "  "
+		if state.text == "" {
+			sep = ""
+		}
+		left = append(left, span{sep + it.Repo, colText, false})
+	}
+	rows := []string{line(2, bg, bar) + split(w-3, bg, left, []span{{" ", colText, false}, right, {" ", colText, false}}) + line(1, colPanel)}
 
 	for _, l := range wrap(it.Title, inner-1, 2) {
 		rows = append(rows, row(span{l, colStrong, true}))
 	}
-	where := it.Repo
-	if it.Branch != "" {
-		where = strings.TrimPrefix(where+" · "+it.Branch, " · ")
+	for _, l := range noteTail(it.Note, inner-1, noteLines) {
+		rows = append(rows, row(span{l, colText, false}))
 	}
-	if where != "" {
-		rows = append(rows, row(span{where, colText, false}))
-	}
-	if it.Msg != "" {
-		for _, l := range wrap(it.Msg, inner-1, 2) {
+	if it.Needs != nil && it.Needs.Msg != "" {
+		for _, l := range wrap(it.Needs.Msg, inner-1, 2) {
 			rows = append(rows, row(span{l, state.fg, false}))
 		}
 	}
 	if it.WaitingOn != "" {
 		rows = append(rows, row(span{"waiting on " + it.WaitingOn, colOrange, false}))
 	}
-	for i, ch := range it.Children {
-		if i == 3 && len(it.Children) > 4 {
-			rows = append(rows, row(span{fmt.Sprintf("└ +%d more agents", len(it.Children)-i), colMuted, false}))
-			break
+	if len(it.Threads) > 1 {
+		for i, v := range it.Threads {
+			if i == 3 && len(it.Threads) > 4 {
+				rows = append(rows, row(span{fmt.Sprintf("  +%d more threads", len(it.Threads)-i), colMuted, false}))
+				break
+			}
+			rows = append(rows, row(threadSpans(v)...))
 		}
-		s := stateSpan(ch.State)
-		icon, _, _ := strings.Cut(s.text, " ")
-		rows = append(rows, row(span{"└ ", colMuted, false}, span{icon + " ", s.fg, true}, span{ch.Name, colText, false}))
+	} else if len(it.Threads) == 1 {
+		for _, ch := range it.Threads[0].Children {
+			rows = append(rows, row(childSpans(ch)...))
+		}
+	}
+	var links []string
+	for _, u := range it.URLs {
+		links = append(links, shortURL(u))
+	}
+	if len(links) > 0 {
+		rows = append(rows, row(span{strings.Join(links, " · "), colBlue, false}))
 	}
 	return rows
+}
+
+// noteTail is the end of a note: the newest lines are the ones to come back to.
+func noteTail(note string, w, n int) []string {
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(note), "\n") {
+		if strings.TrimSpace(l) != "" {
+			lines = append(lines, wrap(l, w, 2)...)
+		}
+	}
+	return lines[max(len(lines)-n, 0):]
+}
+
+func threadSpans(v board.ThreadView) []span {
+	s := stateSpan(v.State)
+	icon, _, _ := strings.Cut(s.text, " ")
+	return []span{{icon + " ", s.fg, true}, {v.Title, colText, false}}
+}
+
+func childSpans(ch board.Child) []span {
+	return append([]span{{"└ ", colMuted, false}}, threadSpans(board.ThreadView{Thread: board.Thread{Title: ch.Name}, State: ch.State})...)
+}
+
+// threadRow is a thread as a full-width row.
+func (m model) threadRow(v board.ThreadView, selected bool) []string {
+	bg, mark := colBg, "  "
+	if selected {
+		bg, mark = colSelected, "▸ "
+	}
+	s := stateSpan(v.State)
+	right := []span{{board.RepoName(v.Dir) + " ", colMuted, false}}
+	if m.board.OneOffs[v.Session] {
+		right = append([]span{{"one-off  ", colMuted, false}}, right...)
+	}
+	rows := []string{split(m.width, bg, []span{
+		{mark, colAccent, true}, {fmt.Sprintf("%-11s", s.text), s.fg, s.bold},
+		{fmt.Sprintf("%4s  ", board.Age(v.Since)), colMuted, false}, {v.Title + " ", colStrong, selected},
+	}, right)}
+	for _, ch := range v.Children {
+		rows = append(rows, line(m.width, bg, append([]span{{"      ", colText, false}}, childSpans(ch)...)...))
+	}
+	return rows
+}
+
+// drawRows draws blocks of rows from a list, scrolled to the selected one.
+func (m model) drawRows(rows []string, blocks [][]string, h int) ([]string, []zone) {
+	heights := make([]int, len(blocks))
+	for i, b := range blocks {
+		heights[i] = len(b)
+	}
+	if len(blocks) == 0 {
+		return rows, nil
+	}
+	var zones []zone
+	sel := min(m.line, len(blocks)-1)
+	for i := scrollTo(heights, sel, h-len(rows)); i < len(blocks) && len(rows)+heights[i] <= h; i++ {
+		zones = append(zones, zone{x1: m.width, y0: len(rows), y1: len(rows) + heights[i], row: i})
+		rows = append(rows, blocks[i]...)
+	}
+	return rows, zones
+}
+
+func (m model) drawCardView(h int) ([]string, []zone) {
+	it, ok := m.openCard()
+	if !ok {
+		return []string{line(m.width, colBg, span{"  This card is gone.", colMuted, false})}, nil
+	}
+	rows := []string{split(m.width, colCard, []span{{" " + it.Title, colStrong, true}}, []span{prioritySpan(it.Priority), {" " + it.Column + " ", colText, false}})}
+	if it.WaitingOn != "" {
+		rows = append(rows, line(m.width, colCard, span{" waiting on " + it.WaitingOn, colOrange, false}))
+	}
+	note := []string{}
+	for _, l := range strings.Split(it.Note, "\n") {
+		note = append(note, wrap(l, m.width-2, 20)...)
+	}
+	room := max(h-len(rows)-len(it.Threads)-len(it.URLs)-4, 3)
+	if len(note) > room {
+		note = append([]string{"… e shows all of it"}, note[len(note)-room+1:]...)
+	}
+	if it.Note == "" {
+		note = []string{"No note. Press e to write why this matters and what is next."}
+	}
+	for _, l := range note {
+		rows = append(rows, line(m.width, colCard, span{" " + l, colText, false}))
+	}
+	rows = append(rows, line(m.width, colBg))
+	if len(it.Threads)+len(it.URLs) == 0 {
+		return append(rows, line(m.width, colBg, span{"  No threads or links. n starts a thread, + adds a link.", colMuted, false})), nil
+	}
+	var blocks [][]string
+	for i, v := range it.Threads {
+		blocks = append(blocks, m.threadRow(v, i == m.line))
+	}
+	for i, u := range it.URLs {
+		bg, mark := colBg, "  "
+		if i+len(it.Threads) == m.line {
+			bg, mark = colSelected, "▸ "
+		}
+		blocks = append(blocks, []string{line(m.width, bg, span{mark, colAccent, true}, span{"↗ ", colBlue, true}, span{shortURL(u), colBlue, false})})
+	}
+	return m.drawRows(rows, blocks, h)
+}
+
+func (m model) drawLoose(h int) ([]string, []zone) {
+	rows := []string{line(m.width, colBg)}
+	if len(m.board.Loose) == 0 {
+		return append(rows, line(m.width, colBg, span{"  Every running thread is on a card.", colMuted, false})), nil
+	}
+	var blocks [][]string
+	for i, v := range m.board.Loose {
+		blocks = append(blocks, m.threadRow(v, i == m.line))
+	}
+	return m.drawRows(rows, blocks, h)
+}
+
+func (m model) drawPick(h int) ([]string, []zone) {
+	rows := []string{m.inputRow(" Card:  "), line(m.width, colBg)}
+	var blocks [][]string
+	row := func(i int, spans ...span) {
+		bg, mark := colBg, "  "
+		if i == m.line {
+			bg, mark = colSelected, "▸ "
+		}
+		blocks = append(blocks, []string{line(m.width, bg, append([]span{{mark, colAccent, true}}, spans...)...)})
+	}
+	cards := m.pickable()
+	for i, it := range cards {
+		row(i, prioritySpan(it.Priority), span{"  " + it.Title, colStrong, i == m.line}, span{"  " + it.Repo, colMuted, false})
+	}
+	title := strings.TrimSpace(m.input.Value())
+	if title == "" {
+		title = m.thread.Title
+	}
+	row(len(cards), span{"+ New card: ", colGreen, true}, span{title, colStrong, false})
+	return m.drawRows(rows, blocks, h)
+}
+
+// inputRow is a text field across the screen.
+func (m model) inputRow(label string) string {
+	n := len(label)
+	in := m.input
+	in.Width = max(m.width-n-2, 5)
+	in.TextStyle = lipgloss.NewStyle().Background(colCard).Foreground(colStrong)
+	in.Cursor.Style = lipgloss.NewStyle().Foreground(colStrong)
+	in.Cursor.TextStyle = in.TextStyle
+	text := ansi.Truncate(in.View(), m.width-n, "")
+	return line(n, colCard, span{label, colAccent, true}) + text + line(m.width-n-ansi.StringWidth(text), colCard)
 }
 
 func dormancy(t time.Time) string {
@@ -413,11 +658,19 @@ func (m model) drawSessions(h int) ([]string, []zone) {
 	}
 
 	state, tracked := map[string]string{}, map[string]bool{}
-	for _, it := range m.items {
-		if it.Pi != nil {
-			state[it.SessionID] = it.State
+	see := func(v board.ThreadView, card bool) {
+		if v.Pi != nil {
+			state[v.Session] = v.State
 		}
-		tracked[it.SessionID] = !it.Untracked
+		tracked[v.Session] = tracked[v.Session] || card
+	}
+	for _, it := range m.board.Items {
+		for _, v := range it.Threads {
+			see(v, it.Kind == "card")
+		}
+	}
+	for _, v := range m.board.Loose {
+		see(v, false)
 	}
 	repoW := 0
 	for _, s := range list {
@@ -443,7 +696,7 @@ func (m model) drawSessions(h int) ([]string, []zone) {
 			right = append(right, stateSpan(st), span{" ", colText, false})
 		}
 		if tracked[s.ID] {
-			right = append(right, span{"on board ", colMuted, false})
+			right = append(right, span{"on a card ", colMuted, false})
 		}
 		repo := ansi.Truncate(s.Repo, repoW, "…")
 		repo += strings.Repeat(" ", repoW-ansi.StringWidth(repo))
@@ -464,13 +717,7 @@ func (m model) drawSessions(h int) ([]string, []zone) {
 }
 
 func (m model) drawPlaces(h int) ([]string, []zone) {
-	in := m.input
-	in.Width = max(m.width-14, 5)
-	in.TextStyle = lipgloss.NewStyle().Background(colCard).Foreground(colStrong)
-	in.Cursor.Style = lipgloss.NewStyle().Foreground(colStrong)
-	in.Cursor.TextStyle = in.TextStyle
-	text := ansi.Truncate(in.View(), m.width-9, "")
-	rows := []string{line(9, colCard, span{" Where:  ", colAccent, true}) + text + line(m.width-9-ansi.StringWidth(text), colCard)}
+	rows := []string{m.inputRow(" Where:  ")}
 
 	list := m.shownPlaces()
 	how := "[ ] new worktree: it works directly in the directory"
@@ -479,6 +726,9 @@ func (m model) drawPlaces(h int) ([]string, []zone) {
 	}
 	if m.place < len(list) && !list[m.place].repo {
 		how = "Not a git repository, so it works directly in the directory"
+	}
+	if m.question != "" {
+		how = "It only looks, and changes nothing there"
 	}
 	zones := []zone{{x1: m.width, y0: 1, y1: 2, key: "tab"}}
 	rows = append(rows, line(m.width, colBg, span{" " + how, colText, false}), line(m.width, colBg))
@@ -500,21 +750,32 @@ func (m model) drawPlaces(h int) ([]string, []zone) {
 	return rows, zones
 }
 
-// drawDetails shows the last exchange of the selected thread.
+// drawDetails shows the last exchange of the selected thread. A one-off gets
+// more room: its last message is the answer.
 func (m model) drawDetails() []string {
-	rows := []string{line(m.width, colPanel, span{" Last exchange", colAccent, true})}
+	height := 9
 	id := m.detailSession()
+	if v, _ := m.selectedThread(); id == "" {
+		id = v.Session
+	}
+	if m.board.OneOffs[id] || m.inboxOnly {
+		height = max(height, m.height*3/5)
+	}
+	rows := []string{line(m.width, colPanel, span{" Last exchange", colAccent, true})}
 	text := func(label, s string, n int) {
-		for i, l := range wrap(strings.TrimSpace(s), m.width-8, n) {
-			if i > 0 {
-				label = "     "
+		for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
+			for _, w := range wrap(l, m.width-8, max(n, 1)) {
+				if n <= 0 {
+					return
+				}
+				rows = append(rows, line(m.width, colCard, span{" " + label + " ", colMuted, true}, span{w, colStrong, false}))
+				label, n = "     ", n-1
 			}
-			rows = append(rows, line(m.width, colCard, span{" " + label + " ", colMuted, true}, span{l, colStrong, false}))
 		}
 	}
 	switch {
 	case id == "":
-		text("", "Not started yet.", 1)
+		text("", "No thread yet.", 1)
 	case m.tail.session != id:
 		text("", "Loading…", 1)
 	case m.tail.prompt == "" && m.tail.reply == "":
@@ -522,37 +783,39 @@ func (m model) drawDetails() []string {
 	default:
 		text("You: ", m.tail.prompt, 2)
 		if m.tail.reply != "" {
-			text("Pi:  ", m.tail.reply, detailLines-len(rows))
+			text("Pi:  ", m.tail.reply, height-len(rows))
 		}
 	}
-	for len(rows) < detailLines {
+	for len(rows) < height {
 		rows = append(rows, line(m.width, colCard))
 	}
-	return rows[:detailLines]
+	return rows[:height]
 }
 
 func drawHelp(w int) []string {
 	rows := []string{line(w, colBg)}
 	for _, l := range [][2]string{
-		{"Enter", "open: focus the agent, reopen a sleeping one, or start a todo"},
-		{"r", "reply to the agent without leaving the board"},
-		{"x", "dismiss from the Inbox until the agent needs you again"},
-		{"X", "hide all agents without a card that finished over a day ago"},
-		{"Space", "show the last exchange"},
-		{"", ""},
+		{"Enter", "go to the card's thread; choose one, or start the first"},
+		{"c", "the card: note, threads and links"},
+		{"e", "edit the title and note in your editor"},
+		{"+", "add a link, such as a pull request"},
 		{"a i b t d", "move to Active, Inbox, Blocked, Todo or Done"},
-		{"0 1 2 3", "set the priority"},
-		{"e  D", "rename, or remove the card (its session is kept)"},
-		{"z", "sleep: stop the agent to free memory; Enter resumes it"},
+		{"0 1 2 3", "priority"},
+		{"x", "clear the mark, or put away a one-off"},
+		{"r", "reply to its thread from here"},
+		{"z", "sleep: stop the thread's Pi to free memory; Enter resumes it"},
+		{"Space", "show the last exchange"},
+		{"D", "remove the card (its threads are kept)"},
 		{"", ""},
 		{"n", "new todo"},
-		{"s", "past sessions"},
+		{"o", "one-off: ask something in the background; the answer comes to the Inbox"},
+		{"u", "running threads on no card; a puts one on a card"},
+		{"s", "past threads"},
 		{"m", "show or hide Todo and Done"},
-		{"q", "quit"},
+		{"g", "open the Librarian beside the board"},
 		{"", ""},
-		{"", "An agent that finishes, fails or asks something moves to the Inbox"},
-		{"", "by itself, and goes back when you reply. “no card” marks a running"},
-		{"", "agent that is not on the board; a adds it."},
+		{"", "Cards stay where you put them. A finished thread only marks its card;"},
+		{"", "one that asks you something or failed shows its card in the Inbox."},
 	} {
 		rows = append(rows, line(w, colBg, span{fmt.Sprintf("  %-10s ", l[0]), colAccent, true}, span{l[1], colText, false}))
 	}

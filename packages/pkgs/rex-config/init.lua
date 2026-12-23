@@ -80,7 +80,7 @@ end
 
 rex.action{
   name = "board_workspace",
-  title = "Open Board + Librarian",
+  title = "Open Board",
   run = function(ctx)
     local open = board_window()
     if open then
@@ -91,12 +91,22 @@ rex.action{
       end
       return
     end
-    check(rex.session.new_window{
-      window_label = "Board + Librarian",
-      layout = rex.layout.horizontal(0.68,
-        terminal({ board_tui }, nil, "Board"),
-        terminal({ board, "librarian" }, nil, "Librarian")),
-    })
+    -- The board gets the whole window; g in it opens the Librarian beside it.
+    check(rex.session.new_window{ window_label = "Board", layout = terminal({ board_tui }, nil, "Board") })
+  end,
+}
+
+-- Ask something without leaving what you are doing: a fresh agent looks into it
+-- in the background, in this pane's directory, and answers in the inbox.
+rex.action{
+  name = "ask_one_off",
+  title = "Ask a One-off Agent",
+  run = function(ctx)
+    local cwd = ctx.block_id and cwd_of(ctx.block_id) or os.getenv("HOME")
+    local prompt = rex.ui.input{ prompt = "Ask in " .. cwd:gsub("^" .. os.getenv("HOME"), "~") }
+    if not prompt or prompt == "" then return end
+    local r = check(rex.exec{ board, "ask", "--dir", cwd, "--", prompt })
+    if not r.ok then error(r.stderr, 0) end
   end,
 }
 
@@ -174,6 +184,7 @@ rex.action{
 }
 
 rex.bind("cmd+shift+n", "quick_todo")
+rex.bind("cmd+shift+o", "ask_one_off")
 rex.bind("cmd+shift+i", "toggle_inbox_layer")
 rex.bind("cmd+shift+e", "toggle_sidecar")
 rex.bind("cmd+shift+g", "toggle_nvim_split")

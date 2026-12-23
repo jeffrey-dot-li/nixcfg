@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -20,25 +21,36 @@ var librarianSkill string
 
 const usage = `Usage: board <command>
 
+Cards:
   ls [--all] [--json]              list the board (--all adds todo and done)
-  add <title> [-p P1] [--col todo] [--dir DIR] [--branch B] [--waiting WHO] [--session ID]
-  start <id> --dir DIR [--worktree [--base REF]]
-                                   open a new Pi for a card
-  open <id>                        focus its Pi, or reopen its session
-  sleep <id> [--force]             stop its Pi; the session is kept
-  reply <id> <text>                send its Pi a prompt
-  move <id> <column> [--waiting WHO]
+  show <card> [--json]             a card with its note, threads and links
+  add <title> [-p P1] [--col todo] [--note TEXT] [--link URL|SESSION]... [--dir DIR]
+  note <card> [<text>] [--append TEXT]
+                                   replace the note, or add a dated line to it
+  link <card> <url|thread>         put a URL or thread on a card
+  unlink <card> <url|thread>
+  move <card> <column> [--waiting WHO]
                                    todo, active, inbox, blocked or done
-  dismiss <id>                     take it out of the inbox
-  priority <id> <P0|P1|P2|P3>
-  rename <id> <title>
-  rm <id>                          remove the card; its session is kept
+  dismiss <card>                   clear its marks, or put away a one-off
+  priority <card> <P0|P1|P2|P3>
+  rename <card> <title>
+  rm <card>                        remove the card; its threads are kept
+  start <card> --dir DIR [--worktree [--base REF] [--branch NAME]]
+                                   start a new thread on a card
+
+Threads (Pi sessions):
+  ask <prompt> [--dir DIR]         start a one-off in the background; its answer
+                                   comes to the inbox
+  threads [--json]                 running threads that are on no card
+  open <card|thread>               go to it, or reopen it
+  sleep <thread> [--force]         stop its Pi; the thread is kept
+  reply <thread> <text>            send its Pi a prompt
   sessions [--days 30] [--repo R] [--json]
-                                   list past Pi sessions (--days 0 for all)
+                                   past threads (--days 0 for all)
+
   tui | librarian                  open the board or the Librarian here
 
-<id> is a card ID or its first letters, or the pi-... ID that ls shows for a
-running Pi without a card. --force also ignores the limit on active cards.
+A card is given by its ID, a thread by its session ID; the beginning is enough.
 `
 
 func main() {
@@ -47,7 +59,7 @@ func main() {
 		os.Exit(2)
 	}
 	if err := run(os.Args[1], os.Args[2:]); err != nil {
-		if errors.Is(err, board.ErrWIP) || errors.Is(err, board.ErrWorking) {
+		if errors.Is(err, board.ErrWorking) {
 			err = fmt.Errorf("%w (use --force to do it anyway)", err)
 		}
 		fmt.Fprintln(os.Stderr, "board:", err)
@@ -69,7 +81,7 @@ func parse(fs *flag.FlagSet, args []string, names ...string) ([]string, error) {
 		pos, args = append(pos, fs.Arg(0)), fs.Args()[1:]
 	}
 	if len(pos) != len(names) {
-		return nil, fmt.Errorf("usage: board %s <%s>", fs.Name(), strings.Join(names, "> <"))
+		return nil, fmt.Errorf("board %s needs: %s (see board help)", fs.Name(), strings.Join(names, ", "))
 	}
 	return pos, nil
 }
@@ -79,6 +91,37 @@ func printJSON(v any) error {
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
 }
+
+// load reads the board; without the live state it warns and goes on.
+func load() (board.Board, error) {
+	b, err := board.Snapshot()
+	if err != nil && board.OnlyLive(err) {
+		fmt.Fprintln(os.Stderr, "board: cannot see running threads:", err)
+		err = nil
+	}
+	return b, err
+}
+
+// thread finds what to link: a thread on the board, or any stored session.
+func thread(b board.Board, id, dir string) (board.Thread, error) {
+	if v, err := b.FindThread(id); err == nil {
+		return v.Thread, nil
+	}
+	if s, err := findSession(id); err == nil {
+		return board.Thread{Session: s.ID, Title: s.Title, Dir: s.Dir}, nil
+	}
+	if dir != "" { // A session that has no messages yet.
+		return board.Thread{Session: id, Title: "New thread", Dir: dir, Block: os.Getenv("REX_BLOCK")}, nil
+	}
+	return board.Thread{}, fmt.Errorf("no thread or session %q", id)
+}
+
+func isURL(s string) bool { return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://") }
+
+type list []string
+
+func (l *list) String() string     { return strings.Join(*l, ",") }
+func (l *list) Set(s string) error { *l = append(*l, s); return nil }
 
 func run(cmd string, args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
@@ -90,18 +133,15 @@ func run(cmd string, args []string) error {
 
 	case "ls":
 		all := fs.Bool("all", false, "")
-		if err := fs.Parse(args); err != nil {
+		if _, err := parse(fs, args); err != nil {
 			return err
 		}
-		items, err := board.Snapshot()
-		if items == nil && err != nil {
-			return err
-		}
+		b, err := load()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "board: live state unknown:", err)
+			return err
 		}
 		shown := []board.Item{}
-		for _, it := range items {
+		for _, it := range b.Items {
 			if *all || (it.Column != "todo" && it.Column != "done") {
 				shown = append(shown, it)
 			}
@@ -110,42 +150,81 @@ func run(cmd string, args []string) error {
 			return printJSON(shown)
 		}
 		for _, it := range shown {
-			id, state := it.ID, it.State
-			if it.Untracked {
-				id = id[:min(len(id), 11)]
-			}
-			if state == "" {
-				state = "-"
-			}
-			fmt.Printf("%-11s %-8s %-2s %-8s %-4s %-12s %s\n", id, it.Column, it.Priority, state, board.Age(it.Since), it.Repo, it.Title)
-			for _, ch := range it.Children {
-				fmt.Printf("%-11s %-8s    %-8s      └ %s\n", "", "", ch.State, ch.Name)
-			}
+			fmt.Printf("%-11.11s %-8s %-2s %-12s %s\n", it.ID, it.Column, it.Priority, it.Repo, it.Title)
+			printThreads(it.Threads)
 		}
+		if n := len(b.Loose); n > 0 {
+			fmt.Printf("%d running threads are on no card; see board threads\n", n)
+		}
+
+	case "threads":
+		if _, err := parse(fs, args); err != nil {
+			return err
+		}
+		b, err := load()
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(append([]board.ThreadView{}, b.Loose...))
+		}
+		printThreads(b.Loose)
+
+	case "show":
+		it, err := item(fs, args)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(it)
+		}
+		fmt.Printf("%s  %s\n%s  %s\n", it.ID, it.Title, it.Column, it.Priority)
+		if it.WaitingOn != "" {
+			fmt.Println("waiting on", it.WaitingOn)
+		}
+		if it.Note != "" {
+			fmt.Printf("\n%s\n", it.Note)
+		}
+		fmt.Println()
+		for _, u := range it.URLs {
+			fmt.Println(u)
+		}
+		printThreads(it.Threads)
 
 	case "add":
 		var c board.Card
+		var links list
 		fs.StringVar(&c.Priority, "p", "P1", "")
 		fs.StringVar(&c.Priority, "priority", "P1", "")
 		fs.StringVar(&c.Col, "col", "todo", "")
 		fs.StringVar(&c.Repo, "repo", "", "")
-		fs.StringVar(&c.Branch, "branch", "", "")
-		fs.StringVar(&c.Dir, "dir", "", "")
+		fs.StringVar(&c.Note, "note", "", "")
 		fs.StringVar(&c.WaitingOn, "waiting", "", "")
-		fs.StringVar(&c.SessionID, "session", "", "")
+		fs.Var(&links, "link", "")
+		dir := fs.String("dir", "", "")
 		pos, err := parse(fs, args, "title")
 		if err != nil {
 			return err
 		}
 		c.Title = pos[0]
-		if c.SessionID != "" && c.Dir == "" {
-			s, err := findSession(c.SessionID)
+		if len(links) > 0 {
+			b, err := load()
 			if err != nil {
 				return err
 			}
-			c.SessionID, c.Dir, c.Repo = s.ID, s.Dir, s.Repo
+			for _, l := range links {
+				if isURL(l) {
+					c.URLs = append(c.URLs, l)
+					continue
+				}
+				t, err := thread(b, l, *dir)
+				if err != nil {
+					return err
+				}
+				c.Threads = append(c.Threads, t)
+			}
 		}
-		c, err = board.Add(c, *force)
+		c, err = board.Add(c)
 		if err != nil {
 			return err
 		}
@@ -154,68 +233,128 @@ func run(cmd string, args []string) error {
 		}
 		fmt.Printf("Added [%s] to %s: %s\n", c.ID, c.Col, c.Title)
 
+	case "note":
+		add := fs.String("append", "", "")
+		names := []string{"card", "text"}
+		if slices.ContainsFunc(args, func(a string) bool {
+			return strings.TrimLeft(strings.SplitN(a, "=", 2)[0], "-") == "append" && strings.HasPrefix(a, "-")
+		}) {
+			names = names[:1]
+		}
+		pos, err := parse(fs, args, names...)
+		if err != nil {
+			return err
+		}
+		if len(pos) == 1 {
+			return board.AppendNote(pos[0], *add)
+		}
+		return board.SetNote(pos[0], pos[1])
+
+	case "link":
+		dir := fs.String("dir", "", "")
+		pos, err := parse(fs, args, "card", "url|thread")
+		if err != nil {
+			return err
+		}
+		if isURL(pos[1]) {
+			return board.LinkURL(pos[0], pos[1])
+		}
+		b, err := load()
+		if err != nil {
+			return err
+		}
+		t, err := thread(b, pos[1], *dir)
+		if err != nil {
+			return err
+		}
+		return board.Link(pos[0], t)
+
+	case "unlink":
+		pos, err := parse(fs, args, "card", "url|thread")
+		if err != nil {
+			return err
+		}
+		return board.Unlink(pos[0], pos[1])
+
 	case "start":
 		o := board.StartOptions{}
 		fs.StringVar(&o.Dir, "dir", "", "")
 		fs.BoolVar(&o.Worktree, "worktree", false, "")
 		fs.StringVar(&o.Base, "base", "", "")
-		pos, err := parse(fs, args, "id")
+		fs.StringVar(&o.Branch, "branch", "", "")
+		pos, err := parse(fs, args, "card")
 		if err != nil {
 			return err
 		}
-		o.Force = *force
 		msg, err := board.Start(pos[0], o)
+		if msg != "" {
+			fmt.Println(msg)
+		}
+		return err
+
+	case "ask":
+		dir := fs.String("dir", ".", "")
+		pos, err := parse(fs, args, "prompt")
+		if err != nil {
+			return err
+		}
+		o, err := board.Ask(pos[0], *dir)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(o)
+		}
+		fmt.Printf("Asked in the background (%s). The answer comes to the inbox.\n", o.Session[:8])
+
+	case "open":
+		pos, err := parse(fs, args, "card|thread")
+		if err != nil {
+			return err
+		}
+		b, err := load()
+		if err != nil {
+			return err
+		}
+		v, card, err := target(b, pos[0])
+		if err != nil {
+			return err
+		}
+		msg, err := board.Open(v, card)
 		if err != nil {
 			return err
 		}
 		fmt.Println(msg)
 
-	case "open", "focus", "wake":
-		it, err := item(fs, args)
+	case "sleep", "reply":
+		names := []string{"thread"}
+		if cmd == "reply" {
+			names = append(names, "text")
+		}
+		pos, err := parse(fs, args, names...)
 		if err != nil {
 			return err
 		}
-		msg, err := board.Open(it)
+		b, err := load()
 		if err != nil {
 			return err
 		}
-		fmt.Println(msg)
-
-	case "sleep":
-		it, err := item(fs, args)
+		v, _, err := target(b, pos[0])
 		if err != nil {
 			return err
 		}
-		if err := board.Sleep(it, *force); err != nil {
-			return err
+		if cmd == "reply" {
+			return board.Reply(v, pos[1])
 		}
-		fmt.Printf("Stopped %s; `board open %s` brings it back.\n", it.Title, it.ID)
-
-	case "reply":
-		pos, err := parse(fs, args, "id", "text")
-		if err != nil {
-			return err
-		}
-		it, err := board.ItemByID(pos[0])
-		if err != nil {
-			return err
-		}
-		return board.Reply(it, pos[1])
+		return board.Sleep(v, *force)
 
 	case "move":
 		waiting := fs.String("waiting", "", "")
-		pos, err := parse(fs, args, "id", "column")
+		pos, err := parse(fs, args, "card", "column")
 		if err != nil {
 			return err
 		}
-		it, err := board.ItemByID(pos[0])
-		if err != nil {
-			return err
-		}
-		if err := board.MoveItem(it, pos[1], *waiting, *force); err != nil {
-			return err
-		}
-		fmt.Printf("Moved %s to %s\n", it.Title, pos[1])
+		return board.Move(pos[0], pos[1], *waiting)
 
 	case "dismiss":
 		it, err := item(fs, args)
@@ -225,21 +364,21 @@ func run(cmd string, args []string) error {
 		return board.Dismiss(it)
 
 	case "priority":
-		pos, err := parse(fs, args, "id", "priority")
+		pos, err := parse(fs, args, "card", "priority")
 		if err != nil {
 			return err
 		}
 		return board.SetPriority(pos[0], pos[1])
 
 	case "rename":
-		pos, err := parse(fs, args, "id", "title")
+		pos, err := parse(fs, args, "card", "title")
 		if err != nil {
 			return err
 		}
 		return board.SetTitle(pos[0], pos[1])
 
 	case "rm":
-		pos, err := parse(fs, args, "id")
+		pos, err := parse(fs, args, "card")
 		if err != nil {
 			return err
 		}
@@ -291,12 +430,50 @@ func run(cmd string, args []string) error {
 	return nil
 }
 
+func printThreads(threads []board.ThreadView) {
+	for _, v := range threads {
+		fmt.Printf("  %-9.9s %-8s %-4s %s\n", v.Session, v.State, board.Age(v.Since), v.Title)
+		for _, ch := range v.Children {
+			fmt.Printf("            └ %s %s\n", ch.State, ch.Name)
+		}
+	}
+}
+
+// target finds a thread by its own ID or, if a card has just one, by the card's.
+func target(b board.Board, id string) (v board.ThreadView, card string, err error) {
+	if v, err = b.FindThread(id); err == nil {
+		return v, "", nil
+	}
+	it, err := b.FindItem(id)
+	if err != nil {
+		return v, "", fmt.Errorf("no card or thread %q", id)
+	}
+	switch {
+	case it.Needs != nil:
+		v = *it.Needs
+	case len(it.Threads) == 1:
+		v = it.Threads[0]
+	case len(it.Threads) == 0:
+		return v, "", fmt.Errorf("%s has no thread yet; see board start", it.ID)
+	default:
+		return v, "", fmt.Errorf("%s has %d threads; name one (see board show %s)", it.ID, len(it.Threads), it.ID)
+	}
+	if it.Kind == "card" {
+		card = it.ID
+	}
+	return v, card, nil
+}
+
 func item(fs *flag.FlagSet, args []string) (board.Item, error) {
-	pos, err := parse(fs, args, "id")
+	pos, err := parse(fs, args, "card")
 	if err != nil {
 		return board.Item{}, err
 	}
-	return board.ItemByID(pos[0])
+	b, err := load()
+	if err != nil {
+		return board.Item{}, err
+	}
+	return b.FindItem(pos[0])
 }
 
 func findSession(id string) (board.Session, error) {

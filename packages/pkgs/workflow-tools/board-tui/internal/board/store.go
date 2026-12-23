@@ -16,44 +16,57 @@ import (
 	"time"
 )
 
-// WIPCap is how many cards may be in the active column.
-const WIPCap = 3
-
 var (
 	Columns    = []string{"todo", "active", "inbox", "blocked", "done"}
 	Priorities = []string{"P0", "P1", "P2", "P3"}
 )
 
-// Card is one piece of work. It says nothing about whether Pi is running: that
-// is read from Rex each time (see Item).
+// Card is something the user wants to keep track of. It links to any number of
+// threads (Pi sessions) and URLs. Nothing here says whether a Pi is running:
+// that is read from Rex each time (see Item).
 type Card struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Priority  string `json:"priority"`
-	Col       string `json:"col"`
-	Repo      string `json:"repo,omitempty"`
-	Branch    string `json:"branch,omitempty"`
-	Dir       string `json:"dir,omitempty"`
-	WaitingOn string `json:"waiting_on,omitempty"`
-	// SessionID is the card's Pi session. It is chosen when the card starts, so
-	// the thread can be reopened after its process is stopped.
-	SessionID string `json:"pi_session_id,omitempty"`
-	// RexBlock is the block the board opened for the card. It identifies the
-	// card's Pi until Pi reports its session, which it does after the first message.
-	RexBlock string `json:"rex_block,omitempty"`
-	// AckedAt hides attention older than it: an agent that finished before the
-	// card was moved or dismissed no longer pulls the card into the Inbox.
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Priority  string   `json:"priority"`
+	Col       string   `json:"col"`
+	Note      string   `json:"note,omitempty"`
+	Repo      string   `json:"repo,omitempty"`
+	WaitingOn string   `json:"waiting_on,omitempty"`
+	Threads   []Thread `json:"threads,omitempty"`
+	URLs      []string `json:"urls,omitempty"`
+	// AckedAt hides marks older than it, such as "finished".
 	AckedAt   time.Time `json:"acked_at,omitzero"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// Thread is a Pi session.
+type Thread struct {
+	Session string `json:"session"`
+	Title   string `json:"title,omitempty"`
+	Dir     string `json:"dir,omitempty"`
+	// Block is the block the board opened for it. It identifies the thread's Pi
+	// until Pi reports its session, which it does after the first message.
+	Block string `json:"block,omitempty"`
+}
+
+// OneOff is a thread started for a single question. It works in the background
+// and is on no card; its answer is shown in the Inbox until it is dismissed.
+type OneOff struct {
+	Thread
+	Prompt    string    `json:"prompt"`
+	StartedAt time.Time `json:"started_at"`
+	// Closed one-offs are kept only so that Sessions can tell them apart.
+	Closed bool `json:"closed,omitempty"`
+}
+
 type File struct {
-	Version int    `json:"version"`
-	Cards   []Card `json:"cards"`
-	// Dismissed hides running sessions that have no card until their state
-	// changes after this time.
-	Dismissed map[string]time.Time `json:"dismissed,omitempty"`
+	Version int      `json:"version"`
+	Cards   []Card   `json:"cards"`
+	OneOffs []OneOff `json:"one_offs,omitempty"`
+	// Current is the card a thread is working on now, by session: its questions
+	// are shown on that card only.
+	Current map[string]string `json:"current,omitempty"`
 }
 
 // StateDir is where the board keeps its files.
@@ -86,7 +99,7 @@ func LibrarianSession() string { return filepath.Join(StateDir(), "librarian-ses
 func Load() (*File, error) {
 	raw, err := os.ReadFile(boardPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return &File{Version: 1}, nil
+		return &File{Version: version}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -95,7 +108,35 @@ func Load() (*File, error) {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", boardPath(), err)
 	}
+	if f.Version < version {
+		if err := f.upgrade(raw); err != nil {
+			return nil, fmt.Errorf("%s: %w", boardPath(), err)
+		}
+	}
 	return &f, nil
+}
+
+const version = 2
+
+// upgrade reads a version 1 board, where a card had exactly one thread.
+func (f *File) upgrade(raw []byte) error {
+	var old struct {
+		Cards []struct {
+			Session string `json:"pi_session_id"`
+			Dir     string `json:"dir"`
+			Block   string `json:"rex_block"`
+		} `json:"cards"`
+	}
+	if err := json.Unmarshal(raw, &old); err != nil {
+		return err
+	}
+	for i, c := range old.Cards {
+		if c.Session != "" {
+			f.Cards[i].Threads = []Thread{{Session: c.Session, Title: f.Cards[i].Title, Dir: c.Dir, Block: c.Block}}
+		}
+	}
+	f.Version = version
+	return nil
 }
 
 // Mutate changes the board under a lock, so the UI, the CLI and the Librarian
@@ -163,22 +204,6 @@ func (f *File) Find(id string) (*Card, error) {
 	return found, nil
 }
 
-// ErrWIP is returned when a move would exceed the WIP cap.
-var ErrWIP = fmt.Errorf("%d cards are already active", WIPCap)
-
-func (f *File) checkWIP(except string) error {
-	n := 0
-	for _, c := range f.Cards {
-		if c.Col == "active" && c.ID != except {
-			n++
-		}
-	}
-	if n >= WIPCap {
-		return ErrWIP
-	}
-	return nil
-}
-
 func checkCol(col string) error {
 	if !slices.Contains(Columns, col) {
 		return fmt.Errorf("unknown column %q (want %s)", col, strings.Join(Columns, ", "))
@@ -194,7 +219,7 @@ func checkPriority(p string) error {
 }
 
 // Add puts a new card on the board and returns it.
-func Add(c Card, force bool) (Card, error) {
+func Add(c Card) (Card, error) {
 	c.Title = strings.TrimSpace(c.Title)
 	if c.Title == "" {
 		return c, errors.New("a card needs a title")
@@ -208,52 +233,133 @@ func Add(c Card, force bool) (Card, error) {
 	if err := errors.Join(checkCol(c.Col), checkPriority(c.Priority)); err != nil {
 		return c, err
 	}
-	if c.Dir != "" {
-		abs, err := filepath.Abs(c.Dir)
-		if err != nil {
-			return c, err
-		}
-		c.Dir = abs
-		if c.Repo == "" {
-			c.Repo = RepoName(abs)
-		}
-	}
 	now := time.Now()
 	c.ID, c.CreatedAt, c.UpdatedAt, c.AckedAt = newID(), now, now, now
-	return c, Mutate(func(f *File) error {
-		if c.SessionID != "" {
-			for _, x := range f.Cards {
-				if x.SessionID == c.SessionID {
-					return fmt.Errorf("that session is already on the board: [%s] %s", x.ID, x.Title)
-				}
-			}
-		}
-		if c.Col == "active" && !force {
-			if err := f.checkWIP(""); err != nil {
-				return err
-			}
-		}
+	threads := c.Threads
+	c.Threads = nil
+	err := Mutate(func(f *File) error {
 		f.Cards = append(f.Cards, c)
+		added := &f.Cards[len(f.Cards)-1]
+		for _, t := range threads {
+			f.link(added, t)
+		}
+		c = *added
+		return nil
+	})
+	return c, err
+}
+
+// link adds a thread to a card and makes that the thread's current card.
+func (f *File) link(c *Card, t Thread) {
+	if i := slices.IndexFunc(c.Threads, func(x Thread) bool { return x.Session == t.Session }); i >= 0 {
+		if t.Block != "" {
+			c.Threads[i].Block = t.Block
+		}
+	} else {
+		c.Threads = append(c.Threads, t)
+	}
+	if c.Repo == "" && t.Dir != "" {
+		c.Repo = RepoName(t.Dir)
+	}
+	f.setCurrent(t.Session, c.ID)
+	// A one-off that got a card is an ordinary thread from now on.
+	f.OneOffs = slices.DeleteFunc(f.OneOffs, func(o OneOff) bool { return o.Session == t.Session })
+}
+
+func (f *File) setCurrent(session, card string) {
+	if f.Current == nil {
+		f.Current = map[string]string{}
+	}
+	f.Current[session] = card
+}
+
+// currentCard is the card a thread's questions belong to: the one it was last
+// opened from or linked to, or else the first unfinished one it is on.
+func (f *File) currentCard(session string) string {
+	first := ""
+	for _, c := range f.Cards {
+		if !slices.ContainsFunc(c.Threads, func(t Thread) bool { return t.Session == session }) {
+			continue
+		}
+		if f.Current[session] == c.ID && c.Col != "done" {
+			return c.ID
+		}
+		if first == "" && c.Col != "done" {
+			first = c.ID
+		}
+	}
+	return first
+}
+
+// Link puts a thread on a card.
+func Link(card string, t Thread) error {
+	if t.Session == "" {
+		return errors.New("no session to link")
+	}
+	return Edit(card, func(f *File, c *Card) error { f.link(c, t); return nil })
+}
+
+// LinkURL puts a URL on a card.
+func LinkURL(card, url string) error {
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		return fmt.Errorf("%q is not a URL", url)
+	}
+	return Edit(card, func(_ *File, c *Card) error {
+		if !slices.Contains(c.URLs, url) {
+			c.URLs = append(c.URLs, url)
+		}
 		return nil
 	})
 }
 
-// Move puts a card in a column. Moving a card also acknowledges it.
-func Move(id, col, waitingOn string, force bool) error {
+// Unlink takes a thread (by session ID or its beginning) or URL off a card.
+func Unlink(card, what string) error {
+	return Edit(card, func(f *File, c *Card) error {
+		n := len(c.Threads) + len(c.URLs)
+		c.URLs = slices.DeleteFunc(c.URLs, func(u string) bool { return u == what })
+		c.Threads = slices.DeleteFunc(c.Threads, func(t Thread) bool {
+			if what == "" || !strings.HasPrefix(t.Session, what) {
+				return false
+			}
+			if f.Current[t.Session] == c.ID {
+				delete(f.Current, t.Session)
+			}
+			return true
+		})
+		if len(c.Threads)+len(c.URLs) == n {
+			return fmt.Errorf("card %s has no link %q", c.ID, what)
+		}
+		return nil
+	})
+}
+
+// Move puts a card in a column. That also clears its marks.
+func Move(id, col, waitingOn string) error {
 	if err := checkCol(col); err != nil {
 		return err
 	}
-	return Edit(id, func(f *File, c *Card) error {
-		if col == "active" && c.Col != "active" && !force {
-			if err := f.checkWIP(c.ID); err != nil {
-				return err
-			}
-		}
+	return Edit(id, func(_ *File, c *Card) error {
 		c.Col, c.AckedAt = col, time.Now()
 		c.WaitingOn = ""
 		if col == "blocked" {
 			c.WaitingOn = waitingOn
 		}
+		return nil
+	})
+}
+
+// SetNote replaces a card's note.
+func SetNote(id, note string) error {
+	return Edit(id, func(_ *File, c *Card) error { c.Note = strings.TrimSpace(note); return nil })
+}
+
+// AppendNote adds a dated line to a card's note, which leaves what others wrote.
+func AppendNote(id, text string) error {
+	if text = strings.TrimSpace(text); text == "" {
+		return errors.New("empty note")
+	}
+	return Edit(id, func(_ *File, c *Card) error {
+		c.Note = strings.TrimSpace(c.Note + "\n" + time.Now().Format("Jan 2") + ": " + text)
 		return nil
 	})
 }
@@ -288,7 +394,7 @@ func SetTitle(id, title string) error {
 	return Edit(id, func(_ *File, c *Card) error { c.Title = title; return nil })
 }
 
-// Remove takes a card off the board. Its Pi session and files are kept.
+// Remove takes a card off the board. Its threads are kept.
 func Remove(id string) error {
 	return Mutate(func(f *File) error {
 		c, err := f.Find(id)
@@ -297,6 +403,11 @@ func Remove(id string) error {
 		}
 		id = c.ID
 		f.Cards = slices.DeleteFunc(f.Cards, func(x Card) bool { return x.ID == id })
+		for session, card := range f.Current {
+			if card == id {
+				delete(f.Current, session)
+			}
+		}
 		return nil
 	})
 }

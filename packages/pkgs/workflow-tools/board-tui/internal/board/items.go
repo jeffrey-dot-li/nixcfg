@@ -8,75 +8,112 @@ import (
 	"time"
 )
 
-// Item is a card as shown: the stored card joined with what its Pi is doing.
-// A running Pi without a card is an item too, with Untracked set, so nothing
-// that runs is missing from the board.
-type Item struct {
-	Card
-	Untracked bool `json:"untracked,omitempty"`
-	// Column is where the item is shown. It is the card's own column unless the
-	// agent needs you, which shows it in the Inbox.
-	Column string `json:"column"`
-	// State is Pi's: working, blocked (asks you something), done, error or idle;
-	// asleep when the thread has no process; "" when it was never started.
+// States of a thread. Pi reports the first five; the board adds the last.
+const (
+	Working = "working"
+	Asking  = "blocked" // It waits for an answer.
+	Done    = "done"    // It finished a run.
+	Failed  = "error"
+	Idle    = "idle"
+	Asleep  = "asleep" // It has no process.
+)
+
+// ThreadView is a thread as shown: joined with what its Pi is doing.
+type ThreadView struct {
+	Thread
 	State    string    `json:"state"`
 	Msg      string    `json:"msg,omitempty"`
 	Since    time.Time `json:"since,omitzero"`
 	Pi       *LivePi   `json:"pi,omitempty"`
 	Children []Child   `json:"children,omitempty"`
-	// starting is the Rex session of the card's block while Pi is not up in it yet.
+	// starting is the Rex session of the thread's block while Pi is not up in it.
 	starting string
 }
 
-const untrackedPrefix = "pi-"
-
-func needsYou(state string) bool {
-	return state == "blocked" || state == "done" || state == "error"
+// Item is what the board shows as one card: a card, a one-off's answer, or a
+// thread without a card that needs an answer.
+type Item struct {
+	Card
+	Kind    string       `json:"kind"` // card, one-off or thread
+	Column  string       `json:"column"`
+	Threads []ThreadView `json:"threads,omitempty"`
+	// Needs is the thread that put the item in the Inbox.
+	Needs *ThreadView `json:"needs,omitempty"`
+	// Finished says a thread finished since the card was last acknowledged.
+	Finished bool      `json:"finished,omitempty"`
+	Since    time.Time `json:"since,omitzero"`
 }
 
-// Items joins the board with the live state. title names a session without a card.
-func Items(f *File, live Live, title func(LivePi) string) []Item {
+// Board is everything there is to show.
+type Board struct {
+	Items []Item
+	// Loose are the running threads without a card, and one-offs still at work.
+	Loose []ThreadView
+	// OneOffs are the sessions that were started as one-offs.
+	OneOffs map[string]bool
+}
+
+const loosePrefix = "pi-"
+
+func needsAnswer(state string) bool { return state == Asking || state == Failed }
+
+// Join puts the stored board and the live state together. title names a running
+// Pi by its session.
+func Join(f *File, live Live, title func(LivePi) string) Board {
 	used := map[string]bool{}
-	find := func(c Card) *LivePi {
+	view := func(t Thread) ThreadView {
+		v := ThreadView{Thread: t, State: Asleep, Children: live.Children[t.Session]}
 		for i := range live.Pis {
 			p := &live.Pis[i]
 			id := p.SessionID()
-			if (id != "" && id == c.SessionID) || (id == "" && c.RexBlock != "" && p.Block == c.RexBlock) {
+			if (id != "" && id == t.Session) || (id == "" && t.Block != "" && p.Block == t.Block) {
 				used[p.Block] = true
-				return p
+				v.Pi, v.State, v.Since = p, p.State, p.Since
+				if needsAnswer(p.State) {
+					v.Msg = p.Msg // Otherwise it is only the session's name.
+				}
+				if name := title(*p); name != "" && id != "" {
+					v.Title = name // It may have been renamed.
+				}
+				return v
 			}
 		}
-		return nil
-	}
-	fill := func(it *Item, p *LivePi, acked time.Time) {
-		it.Column = it.Col
-		it.Children = live.Children[it.SessionID]
-		if p == nil {
-			return
+		if live.Open[t.Block] != "" {
+			v.State, v.starting = Idle, live.Open[t.Block]
 		}
-		it.Pi, it.State, it.Msg, it.Since = p, p.State, p.Msg, p.Since
-		if it.State != "blocked" && it.State != "error" {
-			it.Msg = "" // Otherwise it is only the session name.
-		}
-		if needsYou(p.State) && p.Since.After(acked) {
-			it.Column = "inbox"
-		}
+		return v
 	}
 
-	var items []Item
+	b := Board{OneOffs: map[string]bool{}}
 	for _, c := range f.Cards {
-		it := Item{Card: c}
-		p := find(c)
-		fill(&it, p, c.AckedAt)
-		if p == nil {
-			switch {
-			case live.Open[c.RexBlock] != "":
-				it.State, it.starting = "idle", live.Open[c.RexBlock]
-			case c.SessionID != "":
-				it.State = "asleep"
+		it := Item{Card: c, Kind: "card", Column: c.Col}
+		for _, t := range c.Threads {
+			v := view(t)
+			it.Threads = append(it.Threads, v)
+			fresh := v.Since.After(c.AckedAt)
+			if fresh && v.State == Done {
+				it.Finished = true
+			}
+			if v.Since.After(it.Since) {
+				it.Since = v.Since
+			}
+			if fresh && it.Needs == nil && needsAnswer(v.State) && f.currentCard(t.Session) == c.ID {
+				it.Needs, it.Column = &v, "inbox"
 			}
 		}
-		items = append(items, it)
+		b.Items = append(b.Items, it)
+	}
+	for _, o := range f.OneOffs {
+		b.OneOffs[o.Session] = true
+		if o.Closed {
+			continue
+		}
+		v := view(o.Thread)
+		if v.State == Working || v.State == Idle {
+			b.Loose = append(b.Loose, v)
+			continue
+		}
+		b.Items = append(b.Items, looseItem("one-off", v))
 	}
 	for i := range live.Pis {
 		p := &live.Pis[i]
@@ -84,39 +121,49 @@ func Items(f *File, live Live, title func(LivePi) string) []Item {
 		if used[p.Block] || id == "" || id == live.Librarian || live.ChildIDs[id] {
 			continue
 		}
-		if f.Dismissed[id].After(p.Since) {
-			continue // Until it does something new.
+		v := view(Thread{Session: id, Title: title(*p), Dir: p.Dir})
+		if needsAnswer(v.State) {
+			b.Items = append(b.Items, looseItem("thread", v))
+		} else {
+			b.Loose = append(b.Loose, v)
 		}
-		it := Item{Untracked: true, Card: Card{
-			ID: untrackedPrefix + id, Title: title(*p), Col: "active",
-			Repo: RepoName(p.Dir), Dir: p.Dir, SessionID: id,
-		}}
-		fill(&it, p, time.Time{})
-		items = append(items, it)
 	}
-	slices.SortStableFunc(items, func(a, b Item) int {
+	slices.SortStableFunc(b.Items, func(a, b Item) int {
 		if c := slices.Index(Columns, a.Column) - slices.Index(Columns, b.Column); c != 0 {
 			return c
 		}
-		// Cards without a priority (untracked) come last.
-		if c := strings.Compare(a.Priority+"~", b.Priority+"~"); c != 0 || a.Column != "inbox" {
-			return c
-		}
-		return b.Since.Compare(a.Since)
+		return strings.Compare(a.Priority+"~", b.Priority+"~") // Without one: last.
 	})
-	return items
+	slices.SortStableFunc(b.Loose, func(a, b ThreadView) int { return b.Since.Compare(a.Since) })
+	return b
+}
+
+func looseItem(kind string, v ThreadView) Item {
+	return Item{
+		Kind: kind, Column: "inbox", Threads: []ThreadView{v}, Needs: &v, Since: v.Since,
+		Card: Card{ID: loosePrefix + v.Session, Title: v.Title, Col: "inbox", Repo: RepoName(v.Dir)},
+	}
 }
 
 // Snapshot loads the board and the live state. A Rex error is returned along
-// with the items, which then show no running processes.
-func Snapshot() ([]Item, error) {
+// with the board, which then shows no running threads.
+func Snapshot() (Board, error) {
 	f, err := Load()
 	if err != nil {
-		return nil, err
+		return Board{}, err
 	}
 	live, err := LoadLive()
-	return Items(f, live, sessionTitle), err
+	if err != nil {
+		err = liveError{err}
+	}
+	return Join(f, live, sessionTitle), err
 }
+
+// liveError means that only the live state is missing.
+type liveError struct{ error }
+
+// OnlyLive reports whether the board itself was loaded despite err.
+func OnlyLive(err error) bool { _, ok := err.(liveError); return ok }
 
 var (
 	titlesMu sync.Mutex
@@ -127,7 +174,7 @@ var (
 func sessionTitle(p LivePi) string {
 	titlesMu.Lock()
 	defer titlesMu.Unlock()
-	if p.Msg != "" && p.State != "blocked" && p.State != "error" {
+	if p.Msg != "" && !needsAnswer(p.State) {
 		return p.Msg // The session name.
 	}
 	id := p.SessionID()
@@ -136,23 +183,45 @@ func sessionTitle(p LivePi) string {
 	}
 	t := p.Label
 	if path := SessionFile(id); path != "" {
-		if t2 := firstTitle(path); t2 != "" {
-			t = t2
+		if first := firstTitle(path); first != "" {
+			t = first
 		}
 	}
 	titles[id] = t
 	return t
 }
 
-// ItemByID finds an item by card ID (or prefix) or, for a running Pi without a
-// card, by its pi-<session> ID.
-func ItemByID(id string) (Item, error) {
-	items, err := Snapshot()
-	if items == nil && err != nil {
-		return Item{}, err
+// FindThread finds a running or linked thread by the beginning of its session
+// ID, with or without the pi- that the board shows.
+func (b Board) FindThread(id string) (ThreadView, error) {
+	id = strings.TrimPrefix(id, loosePrefix)
+	found := map[string]ThreadView{}
+	add := func(v ThreadView) {
+		if id != "" && strings.HasPrefix(v.Session, id) {
+			found[v.Session] = v
+		}
 	}
+	for _, it := range b.Items {
+		for _, v := range it.Threads {
+			add(v)
+		}
+	}
+	for _, v := range b.Loose {
+		add(v)
+	}
+	if len(found) > 1 {
+		return ThreadView{}, fmt.Errorf("%q matches more than one thread", id)
+	}
+	for _, v := range found {
+		return v, nil
+	}
+	return ThreadView{}, fmt.Errorf("no thread %q", id)
+}
+
+// FindItem finds an item by its ID or the beginning of it.
+func (b Board) FindItem(id string) (Item, error) {
 	var found []Item
-	for _, it := range items {
+	for _, it := range b.Items {
 		if it.ID == id {
 			return it, nil
 		}

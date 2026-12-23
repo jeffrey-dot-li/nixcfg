@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -23,14 +25,17 @@ type view int
 const (
 	viewBoard view = iota
 	viewSessions
-	viewPlaces // Choosing where to start a card.
+	viewPlaces // Choosing where a new thread works.
 	viewHelp
+	viewCard  // One card with its threads and links.
+	viewLoose // Running threads on no card.
+	viewPick  // Choosing a card for a thread.
 )
 
 type (
 	tickMsg  struct{}
 	itemsMsg struct {
-		items []board.Item
+		board board.Board
 		err   error
 	}
 	sessionsMsg struct {
@@ -47,6 +52,10 @@ type (
 		retry  tea.Cmd
 		opened bool
 	}
+	editedMsg struct {
+		card, path string
+		err        error
+	}
 )
 
 type place struct {
@@ -59,7 +68,7 @@ type model struct {
 	width, height int
 	view          view
 
-	items    []board.Item
+	board    board.Board
 	loaded   bool
 	liveErr  error
 	more     bool
@@ -81,6 +90,12 @@ type model struct {
 	place    int
 	worktree bool
 	starting board.Item
+	question string // The one-off to start, instead of a thread on a card.
+
+	card   string // The card in viewCard.
+	line   int    // The selected row of viewCard, viewLoose and viewPick.
+	thread board.ThreadView
+	back   view // Where viewPick and viewPlaces return to.
 
 	input   textinput.Model
 	asking  string // What the input line is for; "" when closed.
@@ -107,8 +122,8 @@ func tick() tea.Cmd {
 }
 
 func loadItems() tea.Msg {
-	items, err := board.Snapshot()
-	return itemsMsg{items, err}
+	b, err := board.Snapshot()
+	return itemsMsg{b, err}
 }
 
 func loadSessions(days int) tea.Cmd {
@@ -137,12 +152,12 @@ func loadTail(session string) tea.Cmd {
 	}
 }
 
-// act runs an action that can be repeated with force when a limit stops it.
+// act runs an action that can be repeated with force when an agent is working.
 func act(text string, do func(force bool) error) tea.Cmd {
 	run := func(force bool) tea.Msg {
 		err := do(force)
 		msg := doneMsg{text: text, err: err}
-		if errors.Is(err, board.ErrWIP) || errors.Is(err, board.ErrWorking) {
+		if errors.Is(err, board.ErrWorking) {
 			msg.retry = func() tea.Msg {
 				return doneMsg{text: text, err: do(true)}
 			}
@@ -164,7 +179,7 @@ func (m model) columns() []string {
 
 func (m model) inColumn(col string) []board.Item {
 	var out []board.Item
-	for _, it := range m.items {
+	for _, it := range m.board.Items {
 		if it.Column == col {
 			out = append(out, it)
 		}
@@ -203,6 +218,9 @@ func (m model) shownSessions() []board.Session {
 	for _, s := range m.sessions {
 		if m.repo != "" && s.Repo != m.repo {
 			continue
+		}
+		if m.board.OneOffs[s.ID] && len(words) == 0 {
+			continue // Only a search finds them, so they don't crowd the list.
 		}
 		text := strings.ToLower(s.Repo + " " + s.Title + " " + s.Dir + " " + s.ID)
 		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
@@ -263,14 +281,95 @@ func (m model) detailSession() string {
 	if m.view == viewSessions {
 		return m.sessID
 	}
-	if it, ok := m.selected(); ok {
-		return it.SessionID
+	if v, ok := m.selectedThread(); ok {
+		return v.Session
 	}
 	return ""
 }
 
+// selectedThread is the thread that acting on the selection means.
+func (m model) selectedThread() (board.ThreadView, bool) {
+	switch m.view {
+	case viewCard:
+		if it, ok := m.openCard(); ok && m.line < len(it.Threads) {
+			return it.Threads[m.line], true
+		}
+	case viewLoose:
+		if m.line < len(m.board.Loose) {
+			return m.board.Loose[m.line], true
+		}
+	default:
+		if it, ok := m.selected(); ok {
+			if it.Needs != nil {
+				return *it.Needs, true
+			}
+			if len(it.Threads) == 1 {
+				return it.Threads[0], true
+			}
+			// Of several, the one that did something last.
+			var last board.ThreadView
+			for _, v := range it.Threads {
+				if last.Session == "" || v.Since.After(last.Since) {
+					last = v
+				}
+			}
+			return last, false
+		}
+	}
+	return board.ThreadView{}, false
+}
+
+func (m model) openCard() (board.Item, bool) {
+	for _, it := range m.board.Items {
+		if it.ID == m.card {
+			return it, true
+		}
+	}
+	return board.Item{}, false
+}
+
+// pickable lists the cards a thread can go on: the unfinished ones that match.
+func (m model) pickable() []board.Item {
+	var out []board.Item
+	text := strings.ToLower(strings.TrimSpace(m.input.Value()))
+	for _, it := range m.board.Items {
+		if it.Kind == "card" && it.Col != "done" && strings.Contains(strings.ToLower(it.Title+" "+it.Repo), text) {
+			out = append(out, it)
+		}
+	}
+	// Most likely it belongs to something in progress.
+	slices.SortStableFunc(out, func(a, b board.Item) int {
+		rank := func(it board.Item) int {
+			if it.Col == "todo" {
+				return 1
+			}
+			return 0
+		}
+		return rank(a) - rank(b)
+	})
+	return out
+}
+
+// lines is the number of rows to select from in the list views.
+func (m model) lines() int {
+	switch m.view {
+	case viewCard:
+		it, _ := m.openCard()
+		return len(it.Threads) + len(it.URLs)
+	case viewLoose:
+		return len(m.board.Loose)
+	case viewPick:
+		return len(m.pickable()) + 1
+	}
+	return 0
+}
+
 func (m model) refreshTail() tea.Cmd {
-	if id := m.detailSession(); m.details && id != "" {
+	id := m.detailSession()
+	if v, _ := m.selectedThread(); id == "" {
+		id = v.Session
+	}
+	if m.details && id != "" {
 		return loadTail(id)
 	}
 	return nil
@@ -293,10 +392,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case itemsMsg:
 		m.liveErr, m.loaded = msg.err, true
-		if msg.items != nil || msg.err == nil {
-			m.items = msg.items
+		if msg.err == nil || board.OnlyLive(msg.err) {
+			m.board = msg.board
 		}
 		m.settle(true)
+		m.line = min(m.line, max(m.lines()-1, 0))
 		return m, m.refreshTail()
 
 	case sessionsMsg:
@@ -314,7 +414,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.place = 0
 		// Start with the repository the card already names.
 		for i, p := range m.shownPlaces() {
-			if m.starting.Repo != "" && board.RepoName(p.dir) == m.starting.Repo {
+			if m.question == "" && m.starting.Repo != "" && board.RepoName(p.dir) == m.starting.Repo {
 				m.place = i
 				break
 			}
@@ -322,6 +422,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tailMsg:
 		m.tail = msg
+
+	case editedMsg:
+		return m, act("Saved", func(bool) error { return saveEdited(msg) })
 
 	case doneMsg:
 		m.retry = msg.retry
@@ -402,6 +505,11 @@ func (m model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				return m.press("enter")
 			}
 			m.place = z.row
+		case viewCard, viewLoose, viewPick:
+			if z.row == m.line {
+				return m.press("enter")
+			}
+			m.line = z.row
 		}
 		return m, m.refreshTail()
 	}
@@ -434,13 +542,13 @@ func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	if m.view == viewPlaces {
+	if m.view == viewPlaces || m.view == viewPick {
 		switch k {
 		case "esc", "enter", "up", "down", "tab":
 		default:
 			var cmd tea.Cmd
 			m.input, cmd = m.input.Update(msg)
-			m.place = 0
+			m.place, m.line = 0, 0
 			return m, cmd
 		}
 	}
@@ -470,29 +578,88 @@ func (m model) ask(what, value string, it board.Item) (tea.Model, tea.Cmd) {
 }
 
 func (m model) answer(text string) (tea.Model, tea.Cmd) {
-	what, it := m.asking, m.target
+	what, it, v := m.asking, m.target, m.thread
 	m.asking = ""
-	if what == "filter" {
-		return m, nil
-	}
-	if text == "" && what != "blocked" {
+	if what == "filter" || (text == "" && what != "blocked") {
 		return m, nil
 	}
 	switch what {
 	case "todo":
-		m.lastKey = "n"
 		return m, act("Added to Todo: "+text, func(bool) error {
-			_, err := board.Add(board.Card{Title: text}, false)
+			_, err := board.Add(board.Card{Title: text})
 			return err
 		})
-	case "rename":
-		return m, act("Renamed", func(bool) error { return board.SetTitle(it.ID, text) })
+	case "one-off":
+		m.question = text
+		return m.choosePlace(board.Item{}, false)
+	case "link":
+		return m, act("Linked", func(bool) error { return board.LinkURL(it.ID, text) })
 	case "reply":
-		return m, act("Sent to "+it.Title, func(bool) error { return board.Reply(it, text) })
+		return m, act("Sent to "+v.Title, func(bool) error { return board.Reply(v, text) })
 	case "blocked":
-		return m, act("Moved to Blocked", func(bool) error { return board.MoveItem(it, "blocked", text, false) })
+		return m, act("Moved to Blocked", func(bool) error { return board.Move(it.ID, "blocked", text) })
 	}
 	return m, nil
+}
+
+// choosePlace asks where a new thread should work.
+func (m model) choosePlace(it board.Item, worktree bool) (tea.Model, tea.Cmd) {
+	m.back = m.view
+	m.view, m.starting, m.places, m.worktree = viewPlaces, it, nil, worktree
+	m.input.SetValue("")
+	return m, tea.Batch(m.input.Focus(), loadPlaces)
+}
+
+// pickCard asks which card a thread belongs to.
+func (m model) pickCard(v board.ThreadView) (tea.Model, tea.Cmd) {
+	m.back = m.view
+	m.view, m.thread, m.line = viewPick, v, 0
+	m.input.SetValue("")
+	return m, m.input.Focus()
+}
+
+func openThread(v board.ThreadView, card string) tea.Cmd {
+	return func() tea.Msg {
+		text, err := board.Open(v, card)
+		return doneMsg{text: text, err: err, opened: true}
+	}
+}
+
+// edit opens a card's title and note in the user's editor.
+func edit(it board.Item) tea.Cmd {
+	fh, err := os.CreateTemp("", "card-*.md")
+	if err == nil {
+		_, err = fmt.Fprintf(fh, "# %s\n\n%s\n", it.Title, it.Note)
+		err = errors.Join(err, fh.Close())
+	}
+	if err != nil {
+		return func() tea.Msg { return doneMsg{err: err} }
+	}
+	editor := strings.Fields(os.Getenv("EDITOR"))
+	if len(editor) == 0 {
+		editor = []string{"nvim"}
+	}
+	if filepath.Base(editor[0]) == "nvim" {
+		editor = append(editor, "--cmd", "let g:auto_session_enabled = v:false")
+	}
+	cmd := exec.Command(editor[0], append(editor[1:], fh.Name())...)
+	return tea.ExecProcess(cmd, func(err error) tea.Msg { return editedMsg{it.ID, fh.Name(), err} })
+}
+
+func saveEdited(msg editedMsg) error {
+	defer os.Remove(msg.path)
+	if msg.err != nil {
+		return fmt.Errorf("editor: %w", msg.err)
+	}
+	raw, err := os.ReadFile(msg.path)
+	if err != nil {
+		return err
+	}
+	title, note, _ := strings.Cut(strings.TrimSpace(string(raw)), "\n")
+	if err := board.SetTitle(msg.card, strings.TrimSpace(strings.TrimLeft(title, "#"))); err != nil {
+		return err
+	}
+	return board.SetNote(msg.card, note)
 }
 
 func (m model) press(k string) (tea.Model, tea.Cmd) {
@@ -507,6 +674,8 @@ func (m model) press(k string) (tea.Model, tea.Cmd) {
 	case viewHelp:
 		m.view = viewBoard
 		return m, nil
+	case viewCard, viewLoose, viewPick:
+		return m.pressList(k)
 	case viewPlaces:
 		return m.pressPlaces(k)
 	case viewSessions:
@@ -567,52 +736,96 @@ func (m model) pressBoard(k string) (tea.Model, tea.Cmd) {
 			return m, loadSessions(m.sessionsDays)
 		case "n":
 			return m.ask("todo", "", board.Item{})
+		case "o":
+			return m.ask("one-off", "", board.Item{})
+		case "u":
+			m.view, m.line = viewLoose, 0
+			return m, m.refreshTail()
+		case "g":
+			return m, act("Opened the Librarian", func(bool) error { return board.OpenLibrarian() })
 		}
-	}
-
-	if k == "X" {
-		stale := board.Stale(m.items)
-		if len(stale) == 0 {
-			m.say("No agent without a card finished over a day ago.", false)
-			return m, nil
-		}
-		m.confirmKey = "X"
-		m.retry = act(fmt.Sprintf("Hid %d agents. They keep running; Sessions still lists them.", len(stale)), func(bool) error { return board.Dismiss(stale...) })
-		m.say(fmt.Sprintf("Hide %d agents without a card that finished over a day ago? Press X again.", len(stale)), true)
-		return m, nil
 	}
 
 	it, ok := m.selected()
 	if !ok {
 		return m, nil
 	}
-	move := func(col, name string) tea.Cmd {
-		return act("Moved to "+name, func(force bool) error { return board.MoveItem(it, col, "", force) })
+	if k == "x" {
+		text := "Marks cleared"
+		if it.Kind == "one-off" {
+			text = "Put away. Sessions finds it with a search."
+		}
+		return m, act(text, func(bool) error { return board.Dismiss(it) })
+	}
+	v, one := m.selectedThread()
+	if k == "enter" && it.Kind == "card" {
+		switch {
+		case len(it.Threads) == 0:
+			m.question = ""
+			return m.choosePlace(it, true)
+		case !one:
+			k = "c"
+		default:
+			return m, openThread(v, it.ID)
+		}
+	}
+	if (k == "r" || k == "z") && it.Kind == "card" && !one {
+		if len(it.Threads) == 0 {
+			m.say("It has no thread yet. Press Enter to start one.", true)
+			return m, nil
+		}
+		k = "c" // Choose which.
+	}
+	if next, cmd, done := m.pressThread(k, v, ""); done {
+		return next, cmd
+	}
+	if it.Kind != "card" {
+		if strings.Contains("aibtdce+D0123", k) {
+			if k == "a" {
+				return m.pickCard(v)
+			}
+			m.say("It is on no card. Press a to put it on one.", true)
+		}
+		return m, nil
+	}
+	return m.pressCard(k, it)
+}
+
+// pressThread handles the keys that act on one thread.
+func (m model) pressThread(k string, v board.ThreadView, card string) (tea.Model, tea.Cmd, bool) {
+	if v.Session == "" {
+		return m, nil, false
 	}
 	switch k {
 	case "enter":
-		if it.SessionID == "" {
-			m.view, m.starting, m.places, m.worktree = viewPlaces, it, nil, true
-			m.input.SetValue("")
-			return m, tea.Batch(m.input.Focus(), loadPlaces)
-		}
-		return m, func() tea.Msg {
-			text, err := board.Open(it)
-			return doneMsg{text: text, err: err, opened: true}
-		}
+		return m, openThread(v, card), true
 	case "r":
 		switch {
-		case it.Pi == nil:
+		case v.Pi == nil:
 			m.say("It is not running. Press Enter to open it.", true)
-		case it.State == "blocked":
+		case v.State == board.Asking:
 			m.say("It is asking a question. Press Enter to open it and answer.", true)
 		default:
-			return m.ask("reply", "", it)
+			m.thread = v
+			next, cmd := m.ask("reply", "", board.Item{})
+			return next, cmd, true
 		}
-	case "x":
-		return m, act("Dismissed until it needs you again", func(bool) error { return board.Dismiss(it) })
+		return m, nil, true
 	case "z":
-		return m, act("Asleep. Enter brings it back.", func(force bool) error { return board.Sleep(it, force) })
+		return m, act("Asleep. Enter brings it back.", func(force bool) error { return board.Sleep(v, force) }), true
+	}
+	return m, nil, false
+}
+
+// pressCard handles the keys that act on a card.
+func (m model) pressCard(k string, it board.Item) (tea.Model, tea.Cmd) {
+	move := func(col, name string) tea.Cmd {
+		return act("Moved to "+name, func(bool) error { return board.Move(it.ID, col, "") })
+	}
+	switch k {
+	case "c":
+		m.view, m.card, m.line = viewCard, it.ID, 0
+		return m, m.refreshTail()
 	case "a":
 		return m, move("active", "Active")
 	case "i":
@@ -623,23 +836,115 @@ func (m model) pressBoard(k string) (tea.Model, tea.Cmd) {
 		return m, move("done", "Done")
 	case "b":
 		return m.ask("blocked", it.WaitingOn, it)
-	case "0", "1", "2", "3", "e", "D":
-		if it.Untracked {
-			m.say("It has no card yet. Press a to add it to Active.", true)
-			return m, nil
-		}
-		switch k {
-		case "e":
-			return m.ask("rename", it.Title, it)
-		case "D":
-			m.confirmKey = "D"
-			m.retry = act("Removed the card. Its session is kept.", func(bool) error { return board.Remove(it.ID) })
-			m.say("Remove this card? Press D again.", true)
-			return m, nil
-		}
+	case "e":
+		return m, edit(it)
+	case "+":
+		return m.ask("link", "", it)
+	case "D":
+		m.confirmKey = "D"
+		m.retry = act("Removed the card. Its threads are kept.", func(bool) error { return board.Remove(it.ID) })
+		m.say("Remove this card? Press D again.", true)
+	case "0", "1", "2", "3":
 		return m, act("Priority P"+k, func(bool) error { return board.SetPriority(it.ID, "P"+k) })
 	}
 	return m, nil
+}
+
+// pressList handles the views that are one list: a card, the loose threads,
+// and choosing a card.
+func (m model) pressList(k string) (tea.Model, tea.Cmd) {
+	it, ok := m.openCard()
+	if m.view == viewCard && !ok {
+		m.view = viewBoard // It was removed meanwhile.
+		return m, nil
+	}
+	switch k {
+	case "q":
+		if m.view != viewPick {
+			return m, tea.Quit
+		}
+	case "esc":
+		if m.view == viewPick {
+			m.view, m.line = m.back, 0
+		} else {
+			m.view = viewBoard
+		}
+		return m, m.refreshTail()
+	case "up", "k":
+		m.line = max(m.line-1, 0)
+		return m, m.refreshTail()
+	case "down", "j":
+		m.line = min(m.line+1, max(m.lines()-1, 0))
+		return m, m.refreshTail()
+	case " ":
+		m.details = !m.details
+		return m, m.refreshTail()
+	}
+
+	if m.view == viewPick {
+		if k != "enter" {
+			return m, nil
+		}
+		v, cards, i, title := m.thread, m.pickable(), m.line, strings.TrimSpace(m.input.Value())
+		m.view, m.line = viewBoard, 0
+		if i < len(cards) {
+			return m, act("Linked to "+cards[i].Title, func(bool) error { return board.Link(cards[i].ID, v.Thread) })
+		}
+		if title == "" {
+			title = v.Title
+		}
+		return m, act("New card: "+title, func(bool) error {
+			_, err := board.Add(board.Card{Title: title, Col: "active", Threads: []board.Thread{v.Thread}})
+			return err
+		})
+	}
+
+	v, isThread := m.selectedThread()
+	if m.view == viewLoose {
+		switch k {
+		case "u":
+			m.view = viewBoard
+			return m, m.refreshTail()
+		case "a":
+			if isThread {
+				return m.pickCard(v)
+			}
+			return m, nil
+		case "x":
+			if isThread && m.board.OneOffs[v.Session] {
+				return m, act("Stopped the one-off", func(force bool) error { return board.CloseOneOff(v, force) })
+			}
+			return m, nil
+		}
+		next, cmd, _ := m.pressThread(k, v, "")
+		return next, cmd
+	}
+
+	switch k {
+	case "c":
+		m.view = viewBoard
+		return m, m.refreshTail()
+	case "n":
+		m.question = ""
+		return m.choosePlace(it, true)
+	}
+	if isThread {
+		if k == "x" {
+			return m, act("Taken off the card", func(bool) error { return board.Unlink(it.ID, v.Session) })
+		}
+		if next, cmd, done := m.pressThread(k, v, it.ID); done {
+			return next, cmd
+		}
+	} else if i := m.line - len(it.Threads); i >= 0 && i < len(it.URLs) {
+		url := it.URLs[i]
+		switch k {
+		case "enter":
+			return m, act("Opened "+url, func(bool) error { return exec.Command("rex", "open", url).Run() })
+		case "x":
+			return m, act("Taken off the card", func(bool) error { return board.Unlink(it.ID, url) })
+		}
+	}
+	return m.pressCard(k, it)
 }
 
 func (m model) pressSessions(k string) (tea.Model, tea.Cmd) {
@@ -685,13 +990,10 @@ func (m model) pressSessions(k string) (tea.Model, tea.Cmd) {
 		}
 		s := list[m.sess]
 		if k == "a" {
-			return m, act("Added to Active: "+s.Title, func(force bool) error {
-				_, err := board.TrackSession(s, "active", force)
-				return err
-			})
+			return m.pickCard(board.ThreadView{Thread: board.Thread{Session: s.ID, Title: s.Title, Dir: s.Dir}})
 		}
 		return m, func() tea.Msg {
-			text, _, err := board.OpenSession(s)
+			text, err := board.OpenSession(s)
 			return doneMsg{text: text, err: err, opened: true}
 		}
 	}
@@ -703,7 +1005,7 @@ func (m model) pressPlaces(k string) (tea.Model, tea.Cmd) {
 	list := m.shownPlaces()
 	switch k {
 	case "esc":
-		m.view = viewBoard
+		m.view = m.back
 	case "up":
 		m.place = max(m.place-1, 0)
 	case "down":
@@ -714,16 +1016,20 @@ func (m model) pressPlaces(k string) (tea.Model, tea.Cmd) {
 		if m.place >= len(list) {
 			return m, nil
 		}
-		p, card := list[m.place], m.starting
+		p, card, question := list[m.place], m.starting, m.question
 		m.view = viewBoard
+		if question != "" {
+			return m, act("Asked. The answer comes to the Inbox.", func(bool) error {
+				_, err := board.Ask(question, p.dir)
+				return err
+			})
+		}
 		o := board.StartOptions{Dir: p.dir, Worktree: m.worktree && p.repo}
 		m.say("Starting "+card.Title+"…", false)
-		return m, act("Started "+card.Title, func(force bool) error {
-			o := o
-			o.Force = force
-			_, err := board.Start(card.ID, o)
-			return err
-		})
+		return m, func() tea.Msg {
+			text, err := board.Start(card.ID, o)
+			return doneMsg{text: text, err: err, opened: true}
+		}
 	}
 	return m, nil
 }
