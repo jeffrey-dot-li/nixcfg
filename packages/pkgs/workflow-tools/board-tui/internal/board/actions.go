@@ -23,6 +23,14 @@ const oneOffSession = "One-offs"
 // Dismiss clears an item's marks, or puts away a one-off with its process. A
 // card in the Inbox goes back to where it belongs until it needs you again.
 func Dismiss(it Item) error {
+	if it.Needs != nil && it.Needs.WantsReview() {
+		if err := DropReview(it.Needs.Session); err != nil {
+			return err
+		}
+		if it.Kind == "thread" {
+			return nil
+		}
+	}
 	switch it.Kind {
 	case "card":
 		return Edit(it.ID, func(_ *File, c *Card) error {
@@ -58,22 +66,28 @@ func CloseOneOff(v ThreadView, force bool) error {
 // Open shows a thread: it goes to the running Pi, or reopens the session in a
 // new window. card, if any, becomes the thread's current card.
 func Open(v ThreadView, card string) (string, error) {
+	_, msg, err := reach(v, card)
+	return msg, err
+}
+
+// reach is Open, and also returns the thread's block.
+func reach(v ThreadView, card string) (block, msg string, err error) {
 	if card != "" {
 		if err := Mutate(func(f *File) error { f.setCurrent(v.Session, card); return nil }); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	if v.Pi != nil {
-		return "Went to " + v.Title, focus(*v.Pi)
+		return v.Pi.Block, "Went to " + v.Title, focus(*v.Pi)
 	}
 	if v.starting != "" {
-		return "Went to " + v.Title, show(v.starting, v.Block)
+		return v.Block, "Went to " + v.Title, show(v.starting, v.Block)
 	}
 	args := []string{"--session-id", v.Session, "--name", v.Title}
 	if path := SessionFile(v.Session); path != "" {
 		args = []string{"--session", path}
 	}
-	block, err := spawn(v.Title, v.Dir, args)
+	block, err = spawn(v.Title, v.Dir, args)
 	if block != "" && card != "" {
 		err = errors.Join(err, Edit(card, func(f *File, c *Card) error {
 			v.Thread.Block = block
@@ -81,7 +95,7 @@ func Open(v ThreadView, card string) (string, error) {
 			return nil
 		}))
 	}
-	return "Reopened " + v.Title, err
+	return block, "Reopened " + v.Title, err
 }
 
 // OpenSession shows a stored session. A session that is already open is gone
@@ -175,8 +189,9 @@ When something changes that the user would want to know when coming back to this
 in a week (a decision, a result, what is next), record it in one line:
 board note %s --append "<text>"
 Link a pull request you open: board link %s <url>
-When the work is ready for the user's review: board move %s inbox
-`, c.ID, c.ID, c.ID)
+When the work is committed and ready for the user's review:
+board request-review [<branch>] --note "<what to look at>"
+`, c.ID, c.ID)
 	return b.String()
 }
 

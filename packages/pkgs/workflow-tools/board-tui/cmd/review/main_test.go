@@ -149,6 +149,9 @@ func (r *repo) clean(branch string) {
 	r.eq("review refs", r.git("for-each-ref", "refs/review"), "")
 	for _, pat := range []string{"review-*", "SQUASH_MSG", "MERGE_*"} {
 		if left, _ := filepath.Glob(filepath.Join(r.dir, ".git", pat)); len(left) > 0 {
+			if len(left) == 1 && filepath.Base(left[0]) == "review-history.json" {
+				continue // Kept on purpose, for the next round.
+			}
 			r.t.Fatalf("left over: %v", left)
 		}
 	}
@@ -370,6 +373,23 @@ func TestDelta(t *testing.T) {
 	}
 	r.eq("delta", r.git("diff", "--name-status"), "A\tfix.txt")
 	r.review("done")
+	r.clean("work")
+
+	// A finished review is remembered: --continue shows only what is new since.
+	push("again.txt", "again\n")
+	if out := r.review("feat", "--continue", "--no-nvim"); !strings.Contains(out, "round 3, since-last") {
+		t.Fatal(out)
+	}
+	r.eq("since the finished review", r.git("diff", "--name-status"), "A\tagain.txt")
+	r.review("feat", "--continue", "--no-nvim") // Opening it again keeps that.
+	r.eq("reopened", r.git("diff", "--name-status"), "A\tagain.txt")
+	r.refused("finish that first", "other", "--continue", "--no-switch", "--no-nvim")
+	r.review("done")
+	r.git("branch", "-q", "again", "feat")
+	r.review("again", "--continue", "--no-nvim") // Never reviewed: everything.
+	r.eq("first review", r.git("diff", "again", "--"), "")
+	r.review("done")
+	r.git("branch", "-qD", "again")
 	r.clean("work")
 
 	// The branch merges main (a conflict in a.txt, resolved to its own side):

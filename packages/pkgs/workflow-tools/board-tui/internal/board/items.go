@@ -26,6 +26,8 @@ type ThreadView struct {
 	Since    time.Time `json:"since,omitzero"`
 	Pi       *LivePi   `json:"pi,omitempty"`
 	Children []Child   `json:"children,omitempty"`
+	// Review is what the thread asks the user to review.
+	Review *Review `json:"review,omitempty"`
 	// starting is the Rex session of the thread's block while Pi is not up in it.
 	starting string
 }
@@ -55,6 +57,9 @@ type Board struct {
 
 const loosePrefix = "pi-"
 
+// WantsReview reports whether what it needs is a review, rather than an answer.
+func (v ThreadView) WantsReview() bool { return v.Review != nil && !needsAnswer(v.State) }
+
 func needsAnswer(state string) bool { return state == Asking || state == Failed }
 
 // Join puts the stored board and the live state together. title names a running
@@ -62,7 +67,7 @@ func needsAnswer(state string) bool { return state == Asking || state == Failed 
 func Join(f *File, live Live, title func(LivePi) string) Board {
 	used := map[string]bool{}
 	view := func(t Thread) ThreadView {
-		v := ThreadView{Thread: t, State: Asleep, Children: live.Children[t.Session]}
+		v := ThreadView{Thread: t, State: Asleep, Children: live.Children[t.Session], Review: f.review(t.Session)}
 		for i := range live.Pis {
 			p := &live.Pis[i]
 			id := p.SessionID()
@@ -78,8 +83,8 @@ func Join(f *File, live Live, title func(LivePi) string) Board {
 				return v
 			}
 		}
-		if live.Open[t.Block] != "" {
-			v.State, v.starting = Idle, live.Open[t.Block]
+		if b, ok := live.Open[t.Block]; ok && t.Block != "" {
+			v.State, v.starting = Idle, b.RexSession
 		}
 		return v
 	}
@@ -100,6 +105,9 @@ func Join(f *File, live Live, title func(LivePi) string) Board {
 			if fresh && it.Needs == nil && needsAnswer(v.State) && f.currentCard(t.Session) == c.ID {
 				it.Needs, it.Column = &v, "inbox"
 			}
+			if it.Needs == nil && v.Review != nil && f.currentCard(t.Session) == c.ID {
+				it.Needs, it.Column = &v, "inbox"
+			}
 		}
 		b.Items = append(b.Items, it)
 	}
@@ -109,7 +117,7 @@ func Join(f *File, live Live, title func(LivePi) string) Board {
 			continue
 		}
 		v := view(o.Thread)
-		if v.State == Working || v.State == Idle {
+		if v.Review == nil && (v.State == Working || v.State == Idle) {
 			b.Loose = append(b.Loose, v)
 			continue
 		}
@@ -122,7 +130,7 @@ func Join(f *File, live Live, title func(LivePi) string) Board {
 			continue
 		}
 		v := view(Thread{Session: id, Title: title(*p), Dir: p.Dir})
-		if needsAnswer(v.State) {
+		if needsAnswer(v.State) || v.Review != nil {
 			b.Items = append(b.Items, looseItem("thread", v))
 		} else {
 			b.Loose = append(b.Loose, v)

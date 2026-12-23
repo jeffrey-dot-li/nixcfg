@@ -36,9 +36,14 @@ func stateSpan(state string) span {
 	return span{"○ idle", colText, false}
 }
 
+var reviewSpan = span{"◆ to review", colAccent, true}
+
 // summary says in one span how a card's threads are doing.
 func summary(it board.Item) span {
 	if it.Needs != nil {
+		if it.Needs.WantsReview() {
+			return reviewSpan
+		}
 		return stateSpan(it.Needs.State)
 	}
 	n := map[string]int{}
@@ -230,6 +235,9 @@ func (m model) boardHints() string {
 			return "nothing needs you · Esc close"
 		}
 		return "n new todo · o one-off · s past threads · m more columns · ? help · q quit"
+	}
+	if it.Needs != nil && it.Needs.WantsReview() {
+		return "Enter review · c card · r reply · x withdraw the request · Space details · ? all keys"
 	}
 	if it.Kind != "card" {
 		hints := "Enter open · a put on a card · Space read it"
@@ -424,6 +432,12 @@ func drawCard(it board.Item, w int, selected bool) []string {
 			rows = append(rows, row(span{l, state.fg, false}))
 		}
 	}
+	if it.Needs != nil && it.Needs.WantsReview() {
+		r := it.Needs.Review
+		for _, l := range wrap(strings.TrimSuffix(r.Name()+": "+r.Note, ": "), inner-1, 3) {
+			rows = append(rows, row(span{l, colAccent, false}))
+		}
+	}
 	if it.WaitingOn != "" {
 		rows = append(rows, row(span{"waiting on " + it.WaitingOn, colOrange, false}))
 	}
@@ -481,6 +495,9 @@ func (m model) threadRow(v board.ThreadView, selected bool) []string {
 	right := []span{{board.RepoName(v.Dir) + " ", colMuted, false}}
 	if m.board.OneOffs[v.Session] {
 		right = append([]span{{"one-off  ", colMuted, false}}, right...)
+	}
+	if v.Review != nil {
+		right = append([]span{{"◆ v reviews " + v.Review.Name() + "  ", colAccent, true}}, right...)
 	}
 	rows := []string{split(m.width, bg, []span{
 		{mark, colAccent, true}, {fmt.Sprintf("%-11s", s.text), s.fg, s.bold},
@@ -802,6 +819,7 @@ func drawHelp(w int) []string {
 		{"a i b t d", "move to Active, Inbox, Blocked, Todo or Done"},
 		{"0 1 2 3", "priority"},
 		{"x", "clear the mark, or put away a one-off"},
+		{"v", "open the review it asks for, beside its Pi (Enter does too, in the Inbox)"},
 		{"r", "reply to its thread from here"},
 		{"z", "sleep: stop the thread's Pi to free memory; Enter resumes it"},
 		{"Space", "show the last exchange"},

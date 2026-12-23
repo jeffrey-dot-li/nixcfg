@@ -41,8 +41,13 @@ Cards:
 Threads (Pi sessions):
   ask <prompt> [--dir DIR]         start a one-off in the background; its answer
                                    comes to the inbox
-  threads [--json]                 running threads that are on no card
+  threads [--json]                 running threads that are on no card, or
+          [--session ID]           this one
   open <card|thread>               go to it, or reopen it
+  request-review [<branch>] [--base REF] [--pr N] [--note TEXT] [--dir DIR] [--thread T]
+                                   ask the user to review a thread's commits
+                                   (default: this Pi's, on its current branch)
+  open-review [<card|thread>]      open the review it asked for beside its Pi
   sleep <thread> [--force]         stop its Pi; the thread is kept
   reply <thread> <text>            send its Pi a prompt
   sessions [--days 30] [--repo R] [--json]
@@ -69,6 +74,14 @@ func main() {
 
 // parse reads flags wherever they are among n positional arguments.
 func parse(fs *flag.FlagSet, args []string, names ...string) ([]string, error) {
+	pos, err := parseAny(fs, args)
+	if err == nil && len(pos) != len(names) {
+		err = fmt.Errorf("board %s needs: %s (see board help)", fs.Name(), strings.Join(names, ", "))
+	}
+	return pos, err
+}
+
+func parseAny(fs *flag.FlagSet, args []string) ([]string, error) {
 	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	var pos []string
 	for {
@@ -79,9 +92,6 @@ func parse(fs *flag.FlagSet, args []string, names ...string) ([]string, error) {
 			break
 		}
 		pos, args = append(pos, fs.Arg(0)), fs.Args()[1:]
-	}
-	if len(pos) != len(names) {
-		return nil, fmt.Errorf("board %s needs: %s (see board help)", fs.Name(), strings.Join(names, ", "))
 	}
 	return pos, nil
 }
@@ -158,12 +168,24 @@ func run(cmd string, args []string) error {
 		}
 
 	case "threads":
+		session := fs.String("session", "", "")
 		if _, err := parse(fs, args); err != nil {
 			return err
 		}
 		b, err := load()
 		if err != nil {
 			return err
+		}
+		if *session != "" { // One thread, wherever it is.
+			v, err := b.FindThread(*session)
+			if err != nil {
+				return err
+			}
+			if *asJSON {
+				return printJSON(v)
+			}
+			printThreads([]board.ThreadView{v})
+			return nil
 		}
 		if *asJSON {
 			return printJSON(append([]board.ThreadView{}, b.Loose...))
@@ -326,6 +348,51 @@ func run(cmd string, args []string) error {
 		}
 		fmt.Println(msg)
 
+	case "request-review":
+		r := board.Review{Session: os.Getenv("PI_SESSION_ID")}
+		fs.StringVar(&r.Session, "thread", r.Session, "")
+		fs.StringVar(&r.Base, "base", "", "")
+		fs.IntVar(&r.PR, "pr", 0, "")
+		fs.StringVar(&r.Note, "note", "", "")
+		dir := fs.String("dir", ".", "")
+		pos, err := parseAny(fs, args)
+		if err != nil {
+			return err
+		}
+		if len(pos) > 1 || (len(pos) == 1 && r.PR > 0) {
+			return errors.New("name one branch, or pass --pr N")
+		}
+		if len(pos) == 1 {
+			r.Target = pos[0]
+		}
+		if r, err = board.RequestReview(r, *dir); err != nil {
+			return err
+		}
+		fmt.Printf("Asked for a review of %s. It is in the user's Inbox; their comments come to this session.\n", r.Name())
+
+	case "open-review":
+		pos, err := parseAny(fs, args)
+		if err != nil {
+			return err
+		}
+		id := os.Getenv("PI_SESSION_ID")
+		if len(pos) > 0 {
+			id = pos[0]
+		}
+		b, err := load()
+		if err != nil {
+			return err
+		}
+		v, card, err := target(b, id)
+		if err != nil {
+			return err
+		}
+		msg, err := board.OpenReview(v, card)
+		if err != nil {
+			return err
+		}
+		fmt.Println(msg)
+
 	case "sleep", "reply":
 		names := []string{"thread"}
 		if cmd == "reply" {
@@ -437,6 +504,9 @@ func run(cmd string, args []string) error {
 func printThreads(threads []board.ThreadView) {
 	for _, v := range threads {
 		fmt.Printf("  %-9.9s %-8s %-4s %s\n", v.Session, v.State, board.Age(v.Since), v.Title)
+		if v.Review != nil {
+			fmt.Printf("            asks for a review of %s: %s\n", v.Review.Name(), v.Review.Note)
+		}
 		for _, ch := range v.Children {
 			fmt.Printf("            └ %s %s\n", ch.State, ch.Name)
 		}

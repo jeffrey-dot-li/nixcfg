@@ -16,6 +16,7 @@ in
       "cmd/wt"
       "cmd/review"
       "cmd/library"
+      "cmd/beside"
     ];
     # Without git the tests of wt and review skip themselves.
     nativeCheckInputs = [gitMinimal];

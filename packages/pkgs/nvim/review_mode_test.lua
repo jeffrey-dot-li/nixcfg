@@ -92,7 +92,7 @@ end
 local function state() return vim.json.decode(read(repo .. "/.git/review-state.json")) end
 local function comment(file, keys, ctype, text)
   vim.cmd.edit(vim.fn.fnameescape(file))
-  answer(ctype, text)
+  answer(ctype and ctype .. ": " .. text or text)
   press(keys .. " Rc")
 end
 local function where() -- file:start-end of every comment
@@ -137,11 +137,13 @@ function tests.lines_are_sent_as_of_the_reviewed_commit()
   comment("a.txt", "10G", "issue", "first")
   comment("a.txt", "20GVj", "nit", "range")
   comment("same.txt", "2G", "question", "why?")
+  comment("same.txt", "1G", nil, "see: this has no type")
   vim.cmd.edit("a.txt")
   press("ggOnew<Esc>15Gdd")
   press(" Rs")
   local want = ("Review feedback (round 1 on feat; line numbers as of %s):\n1. [issue] `a.txt:10`: first\n"
-    .. "2. [nit] `a.txt:20-21`: range\n3. [question] `same.txt:2`: why?"):format(head:sub(1, 10))
+    .. "2. [nit] `a.txt:20-21`: range\n3. `same.txt:1`: see: this has no type\n"
+    .. "4. [question] `same.txt:2`: why?"):format(head:sub(1, 10))
   eq("send\n-b\nb1\n\27[200~" .. want .. "\27[201~", read(tmp .. "/rex.argv"))
   eq(want, read(repo .. "/.git/review-last-batch.md"))
   eq(want, clipboard)

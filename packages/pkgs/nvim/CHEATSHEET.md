@@ -100,12 +100,30 @@ Inline type hints: `:lua vim.lsp.inlay_hint.enable(true)` (`false` to hide).
 | `]x` / `[x` | Jump between merge conflicts |
 | `Space c o` / `c t` / `c b` / `c 0` | Take ours / theirs / both / none |
 
+## With the agent beside you (`Space p`)
+
+In a Rex window that has both Pi and Neovim (`Cmd-Shift-G` opens Neovim beside a
+pane), on a line or a selection:
+
+| Keys | Does |
+|---|---|
+| `Space p a` | Ask the agent about this code. You stay here; the answer appears beside you |
+| `Space p p` | Put a reference to it into the agent's prompt, and go there to write |
+| `Cmd-Shift-←/→` | Move between the two (Rex) |
+
+Click a path such as `store.go:120` in the agent's answer to open it here.
+
 ## Reviewing (`review`)
+
+An agent asks for a review through the board: Enter on its card in the Inbox
+opens it beside the agent. `/review` in Pi does the same. Ask about things as
+you read with `Space p a`; collect changes you want with `Space R c`.
 
 `review <branch>` or `review pr <number>` in a shell puts the branch into this
 checkout as uncommitted changes and opens Neovim on the changed files, so the
 tree, change markers, diff views, search and LSP all work on the real code.
-`review done` goes back to the branch you were on. Edits you made meanwhile
+When you quit Neovim it asks whether you are finished; `review done` does the
+same, and goes back to the branch you were on. Edits you made meanwhile
 are moved to a stash, which `review done` names.
 
 | Keys | Does |
@@ -113,7 +131,7 @@ are moved to a stash, which `review done` names.
 | `Space R f` | Changed files ↔ full repo tree |
 | `Space R d` | Diffview side by side (again: close it) |
 | `Space R D` | CodeDiff, VS Code's diff engine |
-| `Space R c` | Comment on this line, or on the selected lines (`issue`/`suggestion`/`question`/`nit`). Any line of any file works; in a diff use the right-hand side |
+| `Space R c` | Comment on this line, or on the selected lines. Start with `nit:`, `question:`, `issue:` or `suggestion:` to give it a type. In a diff use the right-hand side |
 | `Space R l` / `Space n r` | List the comments / jump to the next one |
 | `Space R x` | Remove the comment on this line |
 | `Space R s` | Send all comments and finish the round |
@@ -123,11 +141,12 @@ are moved to a stash, which `review done` names.
 
 `Space R s` submits a PR review through `gh`, with comments outside the diff in
 the review's body. For a branch it pastes the comments into the agent's prompt
-(`review <branch> --agent-block <Rex block>`) without pressing Enter; with no
-block they go to the clipboard. The last batch is also in
+beside you without pressing Enter; with no agent in the window they go to the
+clipboard. The last batch is also in
 `.git/review-last-batch.md`. If sending fails, the comments stay.
 
-After a round, `review <branch> --delta` shows only what changed since.
+From the board or `/review`, the next review of the same branch shows only what
+changed since the last one (in a shell: `review <branch> --continue`).
 `review --help` lists the other options.
 
 ## lazygit (`Space g g`)

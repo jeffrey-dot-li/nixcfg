@@ -761,6 +761,9 @@ func (m model) pressBoard(k string) (tea.Model, tea.Cmd) {
 		return m, act(text, func(bool) error { return board.Dismiss(it) })
 	}
 	v, one := m.selectedThread()
+	if it.Needs != nil && it.Needs.WantsReview() && k == "enter" {
+		k = "v" // That is what it is in the Inbox for.
+	}
 	if k == "enter" && it.Kind == "card" {
 		switch {
 		case len(it.Threads) == 0:
@@ -779,7 +782,11 @@ func (m model) pressBoard(k string) (tea.Model, tea.Cmd) {
 		}
 		k = "c" // Choose which.
 	}
-	if next, cmd, done := m.pressThread(k, v, ""); done {
+	card := ""
+	if it.Kind == "card" {
+		card = it.ID
+	}
+	if next, cmd, done := m.pressThread(k, v, card); done {
 		return next, cmd
 	}
 	if it.Kind != "card" {
@@ -802,6 +809,16 @@ func (m model) pressThread(k string, v board.ThreadView, card string) (tea.Model
 	switch k {
 	case "enter":
 		return m, openThread(v, card), true
+	case "v":
+		if v.Review == nil {
+			m.say("It has not asked for a review.", true)
+			return m, nil, true
+		}
+		m.say("Opening the review of "+v.Review.Name()+"…", false)
+		return m, func() tea.Msg {
+			text, err := board.OpenReview(v, card)
+			return doneMsg{text: text, err: err, opened: true}
+		}, true
 	case "r":
 		switch {
 		case v.Pi == nil:

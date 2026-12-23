@@ -105,6 +105,9 @@ local function loc(c, first, last)
   return first == last and ("%s:%d"):format(c.file, first) or ("%s:%d-%d"):format(c.file, first, last)
 end
 
+-- The comment's type in a format, or nothing if it has none.
+local function tag(c, format) return c.type and format:format(c.type) or "" end
+
 local function status(st)
   if not st then return "" end
   local n = ("%d comment%s"):format(#st.comments, #st.comments == 1 and "" or "s")
@@ -131,7 +134,7 @@ local function draw(buf, st)
         end_row = last - 1,
         end_col = 0,
         end_right_gravity = true, -- a line added before the last one grows the range
-        virt_text = { { ("  💬 [%s]%s %s"):format(c.type, range, c.text), "DiagnosticWarn" } },
+        virt_text = { { ("  💬 %s%s%s"):format(tag(c, "[%s] "), range ~= "" and range:sub(2) .. " " or "", c.text), "DiagnosticWarn" } },
         virt_text_pos = "eol",
       })
       -- Don't track a comment beyond the end of the file: it would lose its line.
@@ -206,22 +209,25 @@ local function add_comment(first, last)
     warn("Comments go on files of this repo. In a diff, use the right-hand (working tree) side.")
     return
   end
-  vim.ui.select({ "issue", "suggestion", "question", "nit" }, { prompt = "Comment type:" }, function(ctype)
-    if not ctype then return end
-    local c = { id = tostring(vim.uv.hrtime()), file = file, start_line = first, end_line = last, type = ctype }
-    vim.ui.input({ prompt = ("[%s] %s > "):format(ctype, loc(c)) }, function(text)
-      c.text = vim.trim(text or "")
-      if c.text == "" then return end
-      local st = load_state()
-      if not st then -- comments work without `review` too
-        local branch = vim.trim(run({ "git", "branch", "--show-current" }) or "")
-        st = { kind = "agent", target = branch ~= "" and branch or "HEAD", round = 1, comments = {} }
-      end
-      table.insert(st.comments, c)
-      save_state(st)
-      M.refresh(st)
-      info(("Added [%s] on %s (%d pending)"):format(ctype, loc(c), #st.comments))
-    end)
+  local c = { id = tostring(vim.uv.hrtime()), file = file, start_line = first, end_line = last }
+  vim.ui.input({ prompt = ("Comment on %s > "):format(loc(c)) }, function(text)
+    text = vim.trim(text or "")
+    -- "nit: rename this" gives the comment a type.
+    local ctype, rest = text:match("^(%a+):%s+(.+)$")
+    if ctype and vim.list_contains({ "issue", "suggestion", "question", "nit" }, ctype:lower()) then
+      c.type, text = ctype:lower(), rest
+    end
+    if text == "" then return end
+    c.text = text
+    local st = load_state()
+    if not st then -- comments work without `review` too
+      local branch = vim.trim(run({ "git", "branch", "--show-current" }) or "")
+      st = { kind = "agent", target = branch ~= "" and branch or "HEAD", round = 1, comments = {} }
+    end
+    table.insert(st.comments, c)
+    save_state(st)
+    M.refresh(st)
+    info(("Added a comment on %s (%d to send)"):format(loc(c), #st.comments))
   end)
 end
 
@@ -318,7 +324,7 @@ local function list_comments()
   if not list then return end
   vim.ui.select(list, {
     prompt = status(st),
-    format_item = function(c) return ("[%s] %s — %s"):format(c.type, loc(c), c.text) end,
+    format_item = function(c) return ("%s%s — %s"):format(tag(c, "[%s] "), loc(c), c.text) end,
   }, function(c)
     if c then open_at(c.file, c.start_line) end
   end)
@@ -402,11 +408,11 @@ local function pr_payload(st, event)
       in_diff = in_diff or (h[1] <= first and last <= h[2])
     end
     if in_diff then
-      local item = { path = c.file, line = last, side = "RIGHT", body = ("**%s:** %s"):format(c.type, c.text) }
+      local item = { path = c.file, line = last, side = "RIGHT", body = tag(c, "**%s:** ") .. c.text }
       if first ~= last then item.start_line, item.start_side = first, "RIGHT" end
       table.insert(inline, item)
     else
-      table.insert(rest, ("- `%s` **%s:** %s"):format(loc(c, first, last), c.type, c.text))
+      table.insert(rest, ("- `%s` %s%s"):format(loc(c, first, last), tag(c, "**%s:** "), c.text))
     end
   end
   local body
@@ -425,7 +431,7 @@ local function batch_text(st)
   end
   for i, c in ipairs(st.comments) do
     local first, last = reviewed_lines(st, c)
-    table.insert(lines, ("%d. [%s] `%s`: %s"):format(i, c.type, loc(c, first, last), c.text))
+    table.insert(lines, ("%d. %s`%s`: %s"):format(i, tag(c, "[%s] "), loc(c, first, last), c.text))
   end
   return table.concat(lines, "\n")
 end
@@ -472,9 +478,19 @@ local function send()
   end
   if st.kind == "pr" and st.pr_number then return send_to_github(st) end
 
+  -- The agent beside this window, unless the review names another one.
+  local beside = run({ "beside", "pi", st.agent_block or "" })
+  if beside then
+    local block = vim.trim(beside)
+    if run({ "beside", "paste", block }, batch_text(st)) then
+      finish_round(st, "Pasted the comments into the agent's prompt; press Enter there to send them.")
+      return
+    end
+  end
+
   local block = st.agent_block
   if not block or block == "" then
-    finish_round(st, "No agent block set: copied the comments to the clipboard (also in " .. repo().batch .. ").")
+    finish_round(st, "No agent in this window: copied the comments to the clipboard (also in " .. repo().batch .. ").")
     return
   end
   -- Sent as a paste and without Enter: you read it in the prompt and submit it.

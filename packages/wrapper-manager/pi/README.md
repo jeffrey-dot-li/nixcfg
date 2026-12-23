@@ -490,6 +490,15 @@ extension UI context does not have (the patch requests one through
 `ctx.ui.setStatus`). It also drops the separate `│ Ran 1 command, read 1 file`
 agent-summary line in compact mode, where the row already shows the counts.
 
+## Neovim beside Pi
+
+In a Rex window with both, `review.ts` adds `/review` (opens the review of this
+session's work in Neovim), and `file-links.ts` makes paths such as
+`src/store.go:120` in messages clickable. Pi opens clicked links with `open`;
+the wrapper puts a stand-in for it first on Pi's `PATH` that hands these links to
+`beside open` and passes everything else on. Neovim's half is
+`packages/pkgs/nvim/beside.lua`. In a terminal that is not Rex, both are off.
+
 ## Library
 
 `library.ts` gives every session the same project knowledge, whatever directory

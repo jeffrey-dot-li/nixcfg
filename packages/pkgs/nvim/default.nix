@@ -327,6 +327,7 @@
     config.vim = {
       luaConfigRC.custom = customRC;
       luaConfigRC.reviewMode = builtins.readFile ./review_mode.lua;
+      luaConfigRC.beside = builtins.readFile ./beside.lua;
       # Clipboard: on a Mac outside SSH, leave vim.g.clipboard unset so Neovim
       # uses pbcopy/pbpaste. Elsewhere copy with OSC 52. Reading the clipboard
       # with OSC 52 makes Neovim wait for the terminal's reply, and terminals
@@ -416,6 +417,13 @@
 
       telescope = {
         enable = true;
+        # Every vim.ui.select choice (code actions, review prompts) as a list.
+        extensions = [
+          {
+            name = "ui-select";
+            packages = [pkgs.vimPlugins.telescope-ui-select-nvim];
+          }
+        ];
         # nvf's default passes --no-ignore, so live grep searched files that
         # .gitignore excludes (build outputs, venvs, data). Same arguments
         # without it; --hidden keeps dotfiles such as .github/ searchable, and

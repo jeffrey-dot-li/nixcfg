@@ -136,6 +136,20 @@ out of this file.
 - If the question needs discussion rather than a pick from a few options, ask
   it in plain text and end your turn instead of using the tool.
 
+## The user's reviews
+
+- When commits are ready for the user to review, ask with
+  `board request-review [<branch>] --note "<what to look at first>"` (`--base`
+  if the work is on the main branch). It shows up in their Inbox and opens in
+  Neovim beside this session. Don't ask for one after every small change.
+- While they read, they send questions one at a time, with a reference and the
+  code. Answer what was asked, briefly and from the code, with paths as
+  `path/to/file.go:120`: they can click those. Don't change code because of a
+  question; if it reveals a problem, say so and offer the fix.
+- A review checks the branch out in the repository's main checkout. Don't
+  commit, switch branches or edit files there until it is finished; work in
+  your own worktree.
+
 ## Copyable content
 
 - When returning content meant to be pasted by the user (commands, code,

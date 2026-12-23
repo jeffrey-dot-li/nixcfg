@@ -8,6 +8,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -19,20 +20,24 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"board-tui/internal/board"
 )
 
 const usage = `Usage:
   review <branch>    [--base REF] [--since SHA | --delta] [--agent-block ID] [--no-nvim]
   review pr <number> [--base REF] [--since SHA | --delta] [--no-nvim]
   review status
+  review ui            open Neovim on the active review again
   review done
 
 Start:
   --base REF          diff against the merge base with REF (default: the PR's base, or origin's default branch)
   --delta             only what changed since the round you last flushed (Space R s in nvim)
   --since SHA         only what changed since SHA
+  --continue          like --delta if you reviewed it before, else everything
+  --no-switch         fail if another review is active here
   --agent-block ID    Rex block that receives the comments
   --untracked         start although there are untracked files (they are left alone)
   --discard-comments  drop unsent comments
@@ -297,7 +302,61 @@ func leave(st *ReviewState) {
 		_, _ = git("reset", "--quiet", "--mixed", "-N", st.BaseSHA)
 		fatalf("%v", err)
 	}
+	remember(st)
 	forget(st)
+}
+
+// lastReview is what a later review of the same branch or PR continues from.
+type lastReview struct {
+	Head  string    `json:"head"`
+	Round int       `json:"round"`
+	At    time.Time `json:"at"`
+}
+
+func historyPath() string {
+	return filepath.Join(mustGit("rev-parse", "--path-format=absolute", "--git-common-dir"), "review-history.json")
+}
+
+func historyKey(st *ReviewState) string { return st.Kind + " " + st.Target }
+
+func loadHistory() map[string]lastReview {
+	h := map[string]lastReview{}
+	if raw, err := os.ReadFile(historyPath()); err == nil {
+		_ = json.Unmarshal(raw, &h) // Without it, reviews just start from scratch.
+	}
+	return h
+}
+
+func remember(st *ReviewState) {
+	h := loadHistory()
+	for k, v := range h {
+		if time.Since(v.At) > 60*24*time.Hour {
+			delete(h, k)
+		}
+	}
+	round := st.Round
+	if st.PrevHeadSHA != st.HeadSHA { // Sending comments has already counted it.
+		round++
+	}
+	h[historyKey(st)] = lastReview{Head: st.HeadSHA, Round: round, At: time.Now()}
+	raw, err := json.MarshalIndent(h, "", "  ")
+	if err == nil {
+		err = os.WriteFile(historyPath(), append(raw, '\n'), 0o644)
+	}
+	if err != nil {
+		notef("the next review of %s will not know what you saw: %v", st.Target, err)
+	}
+}
+
+// answered tells the board that a requested review is finished.
+func answered(st *ReviewState) {
+	pr := 0
+	if st.PRNumber != nil {
+		pr = *st.PRNumber
+	}
+	if err := board.ReviewDone(mustGit("rev-parse", "--show-toplevel"), st.Target, pr); err != nil {
+		notef("the board still shows this review: %v", err)
+	}
 }
 
 func forget(st *ReviewState) {
@@ -361,10 +420,14 @@ func done(args []string) {
 	}
 	if st.HeadSHA == "" || *force {
 		forget(st)
+		if st.HeadSHA != "" {
+			answered(st)
+		}
 		fmt.Println("Review forgotten; the checkout was left as it is.")
 		return
 	}
 	leave(st)
+	answered(st)
 	ret := st.ReturnBranch
 	if ret == "" {
 		ret = fmt.Sprintf("%.10s (detached)", st.ReturnSHA)
@@ -395,6 +458,8 @@ func start(args []string) {
 	baseFlag := fs.String("base", "", "")
 	since := fs.String("since", "", "")
 	delta := fs.Bool("delta", false, "")
+	cont := fs.Bool("continue", false, "")
+	noSwitch := fs.Bool("no-switch", false, "")
 	agentBlock := fs.String("agent-block", "", "")
 	noNvim := fs.Bool("no-nvim", false, "")
 	allowUntracked := fs.Bool("untracked", false, "")
@@ -423,6 +488,13 @@ func start(args []string) {
 	same := active && prev.Kind == st.Kind && prev.Target == st.Target
 	if same {
 		st.Round, st.PrevHeadSHA, st.AgentBlock = prev.Round, prev.PrevHeadSHA, prev.AgentBlock
+	} else if last, ok := loadHistory()[historyKey(st)]; ok {
+		if _, err := commit(last.Head); err == nil {
+			st.Round, st.PrevHeadSHA = last.Round, last.Head
+		}
+	}
+	if active && !same && *noSwitch {
+		fatalf("this checkout is on a review of %s; finish that first (review done)", prev.Target)
 	}
 	if *agentBlock != "" {
 		st.AgentBlock = *agentBlock
@@ -490,6 +562,10 @@ func start(args []string) {
 		fatalf("%s and %s have no common history; pass --base REF", st.BaseRef, st.Target)
 	}
 	st.BaseSHA = mergeBase
+	keep := *cont && same && prev.HeadSHA == st.HeadSHA
+	if *cont && !keep && st.PrevHeadSHA != "" && st.PrevHeadSHA != st.HeadSHA {
+		*delta = true
+	}
 	if *delta {
 		if st.PrevHeadSHA == "" {
 			hint := "pass --since SHA"
@@ -506,6 +582,10 @@ func start(args []string) {
 			fatalf("no such commit: %s", *since)
 		}
 		st.BaseSHA, st.Scope = deltaBase(sha, mergeBase, st.HeadSHA), "since-last"
+	}
+
+	if keep {
+		st.BaseSHA, st.Scope = prev.BaseSHA, prev.Scope
 	}
 
 	if same && prev.HeadSHA == st.HeadSHA {
@@ -543,24 +623,78 @@ func start(args []string) {
 		stat = "no changes"
 	}
 	fmt.Printf("Review ready [%s] %s (round %d, %s): %s\n", st.Kind, st.Title, st.Round, st.Scope, stat)
-	if !*noNvim {
-		openNvim()
+	if !*noNvim && os.Getenv("NVIM") == "" && isTerminal(os.Stdout) {
+		ui()
 	}
 }
 
-// openNvim replaces this process with nvim showing the changed files. The
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// ui shows the review in Neovim, and asks what to do when that is closed: the
+// checkout stays on the reviewed code until the review is finished. Neovim's
 // saved per-folder session belongs to normal work, so it is neither restored
 // nor overwritten.
-func openNvim() {
-	if fi, err := os.Stdout.Stat(); os.Getenv("NVIM") != "" || err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+func ui() {
+	in := bufio.NewReader(os.Stdin)
+	for {
+		cmd := exec.Command("nvim", "--cmd", "let g:auto_session_enabled = v:false", "+silent! ReviewStart")
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			notef("nvim: %v", err)
+		}
+		st := loadState()
+		if st == nil || st.HeadSHA == "" {
+			return // Finished from somewhere else.
+		}
+		back := st.ReturnBranch
+		if back == "" {
+			back = "where you were"
+		}
+		fmt.Printf("\nReview of %s\n\n", st.Title)
+		n, def := st.pending(), "f"
+		if n > 0 {
+			def = "o"
+			fmt.Printf("  %d comment(s) not sent yet.\n\n", n)
+			fmt.Println("  o  open it again (Space R s sends them)")
+			fmt.Println("  x  drop them and finish")
+		} else {
+			fmt.Printf("  f  finish, and go back to %s\n", back)
+			fmt.Println("  o  open it again")
+		}
+		fmt.Printf("  l  later: leave this checkout on the review\n\n[%s] ", def)
+		answer, err := in.ReadString('\n')
+		if err != nil {
+			return
+		}
+		if answer = strings.ToLower(strings.TrimSpace(answer)); answer == "" {
+			answer = def
+		}
+		args := []string{"done"}
+		switch {
+		case answer == "l":
+			return
+		case answer == "x" && n > 0:
+			args = append(args, "--discard-comments")
+		case answer == "f" && n == 0:
+		default:
+			continue
+		}
+		self, err := os.Executable()
+		if err != nil {
+			fatalf("%v", err)
+		}
+		out, err := exec.Command(self, args...).CombinedOutput()
+		fmt.Print("\n", string(out))
+		if err != nil || strings.Count(string(out), "\n") > 1 {
+			// The pane closes after this, so let it be read.
+			fmt.Print("\nPress Enter to close. ")
+			_, _ = in.ReadString('\n')
+		}
 		return
 	}
-	bin, err := exec.LookPath("nvim")
-	if err != nil {
-		return
-	}
-	err = syscall.Exec(bin, []string{"nvim", "--cmd", "let g:auto_session_enabled = v:false", "+silent! ReviewStart"}, os.Environ())
-	fatalf("nvim: %v", err)
 }
 
 func main() {
@@ -577,6 +711,11 @@ func main() {
 	switch args[0] {
 	case "status":
 		status()
+	case "ui":
+		if st := loadState(); st == nil || st.HeadSHA == "" {
+			fatalf("no active review")
+		}
+		ui()
 	case "done":
 		done(args[1:])
 	default:

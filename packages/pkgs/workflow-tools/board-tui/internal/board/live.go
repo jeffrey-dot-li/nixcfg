@@ -57,11 +57,19 @@ type Child struct {
 	Window    string `json:"window_id,omitempty"`
 }
 
+// OpenBlock says where a terminal block is.
+type OpenBlock struct {
+	Block      string `json:"block_id"`
+	RexSession string `json:"rex_session_id"`
+	Window     string `json:"window_id"`
+	Label      string `json:"label"`
+}
+
 // Live is a snapshot of what runs right now.
 type Live struct {
 	Pis       []LivePi
-	Open      map[string]string  // The Rex session of every open terminal block.
-	Children  map[string][]Child // By parent session ID.
+	Open      map[string]OpenBlock // Every open terminal block.
+	Children  map[string][]Child   // By parent session ID.
 	ChildIDs  map[string]bool
 	Librarian string // Its session ID.
 	// LibrarianPi is where it runs, if it does.
@@ -88,7 +96,7 @@ func rex(timeout time.Duration, args ...string) ([]byte, error) {
 // LoadLive reads the running Pis from Rex and their child agents from the
 // child-agents mailbox. On a Rex error the snapshot is still usable, but empty.
 func LoadLive() (Live, error) {
-	live := Live{Open: map[string]string{}, Librarian: librarianSessionID()}
+	live := Live{Open: map[string]OpenBlock{}, Librarian: librarianSessionID()}
 	live.Children, live.ChildIDs = loadChildren()
 	out, err := rex(5*time.Second, "do", "--autostart=false", "-e", liveLua)
 	if err != nil {
@@ -99,16 +107,12 @@ func LoadLive() (Live, error) {
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return live, fmt.Errorf("rex: %w", err)
 	}
-	var open []struct {
-		Block      string `json:"block_id"`
-		RexSession string `json:"rex_session_id"`
-		Label      string `json:"label"`
-	}
+	var open []OpenBlock
 	if err := errors.Join(unmarshalList(raw.Blocks, &live.Pis), unmarshalList(raw.Open, &open)); err != nil {
 		return live, fmt.Errorf("rex: %w", err)
 	}
 	for _, b := range open {
-		live.Open[b.Block] = b.RexSession
+		live.Open[b.Block] = b
 		// By label too: Pi reports its session only after the first message.
 		if b.Label == librarianLabel {
 			live.LibrarianPi = &LivePi{Block: b.Block, RexSession: b.RexSession}

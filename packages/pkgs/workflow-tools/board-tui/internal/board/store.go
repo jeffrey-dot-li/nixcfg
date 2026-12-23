@@ -67,6 +67,8 @@ type File struct {
 	// Current is the card a thread is working on now, by session: its questions
 	// are shown on that card only.
 	Current map[string]string `json:"current,omitempty"`
+	// Reviews are what threads ask the user to review.
+	Reviews []Review `json:"reviews,omitempty"`
 }
 
 // StateDir is where the board keeps its files.

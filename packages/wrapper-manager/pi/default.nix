@@ -244,6 +244,8 @@
           "./extensions/rex-window-label.ts",
           "./extensions/library.ts",
           "./extensions/card.ts",
+          "./extensions/review.ts",
+          "./extensions/file-links.ts",
           "./extensions/undo-last-message.ts",
           "./extensions/clipboard-tools.ts",
           "./extensions/tool-timing.ts",
@@ -719,6 +721,33 @@
       pkgs.stdenv.hostPlatform.system
     };
 
+  # Pi opens a clicked link with `open <address>` (xdg-open on Linux), found on
+  # PATH. Take the file links that extensions/file-links.ts makes, and hand
+  # everything else to the real program.
+  openBeside = let
+    script = name:
+      pkgs.writeShellScriptBin name ''
+        case "''${1-}" in
+          nvim-beside:*) exec beside open "$1" ;;
+        esac
+        self=$(cd "$(dirname "$0")" && pwd -P)
+        IFS=:
+        for dir in $PATH; do
+          if [ -x "$dir/${name}" ] && [ "$(cd "$dir" && pwd -P)" != "$self" ]; then
+            unset IFS
+            exec "$dir/${name}" "$@"
+          fi
+        done
+        echo "${name}: not found" >&2
+        exit 127
+      '';
+  in
+    script (
+      if pkgs.stdenv.hostPlatform.isDarwin
+      then "open"
+      else "xdg-open"
+    );
+
   pi-unwrapped = pkgs.stdenvNoCC.mkDerivation {
     pname = "pi-unwrapped";
     inherit version;
@@ -774,6 +803,7 @@ in {
         "PATH"
         ":"
         (lib.makeBinPath [
+          openBeside
           pkgs.tmux
           pkgs.nodejs
           pkgs.commontraces

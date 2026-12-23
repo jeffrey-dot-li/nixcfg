@@ -47,6 +47,10 @@ func filled() model {
 		m.board.Loose = append(m.board.Loose, thread(fmt.Sprintf("L%d", i), board.Done))
 		m.sessions = append(m.sessions, board.Session{ID: fmt.Sprint(i), Repo: fmt.Sprintf("repository-%d", i%6), Title: "Session " + fmt.Sprint(i), LastUsed: time.Now().Add(-time.Duration(i*i) * 6 * time.Hour)})
 	}
+	rev := item("rev", "inbox", board.Idle, 1)
+	rev.Threads[0].Review = &board.Review{Target: "feat/a-long-branch-name", Note: "Look at how the 日本語 text is cut, and at the locking"}
+	rev.Needs = &rev.Threads[0]
+	m.board.Items = append(m.board.Items, rev)
 	one := item("one", "inbox", board.Asking, 1)
 	one.Kind = "one-off"
 	m.board.Items = append(m.board.Items, one)

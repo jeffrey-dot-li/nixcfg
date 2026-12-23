@@ -3,6 +3,7 @@ package board
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -224,7 +225,7 @@ func TestThreadsWithoutACard(t *testing.T) {
 			pi("b6", "loose", Done, now), pi("b7", "asks", Asking, now),
 			pi("b8", "busy", Working, now), pi("b9", "answered", Done, now),
 		},
-		Open: map[string]string{"b2": "r"}, Librarian: "lib", ChildIDs: map[string]bool{"kid": true},
+		Open: map[string]OpenBlock{"b2": {RexSession: "r"}}, Librarian: "lib", ChildIDs: map[string]bool{"kid": true},
 		Children: map[string][]Child{"loose": {{Name: "helper"}}},
 	}
 	b := Join(f, live, noTitle)
@@ -250,6 +251,78 @@ func TestThreadsWithoutACard(t *testing.T) {
 	}
 	if want := []string{"loose", "busy"}; !slices.Equal(loose, want) && !slices.Equal(loose, []string{"busy", "loose"}) {
 		t.Errorf("loose threads %v, want %v", loose, want)
+	}
+}
+
+func TestReviewRequests(t *testing.T) {
+	dir := setup(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	repo := filepath.Join(dir, "repo")
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main", repo},
+		{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"},
+		{"-C", repo, "switch", "-qc", "feat"},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	c, _ := Add(Card{Title: "x", Col: "active", Threads: []Thread{{Session: "s"}}})
+	r, err := RequestReview(Review{Session: "s"}, repo)
+	if err != nil || r.Target != "feat" || !samePath(r.Dir, repo) {
+		t.Fatalf("request: %+v, %v", r, err)
+	}
+	for _, bad := range []string{"main", "nope"} {
+		if _, err := RequestReview(Review{Session: "s", Target: bad}, repo); err == nil {
+			t.Errorf("a request for %s was accepted", bad)
+		}
+	}
+	show := func() map[string]Item {
+		t.Helper()
+		f, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return byID(Join(f, Live{Pis: []LivePi{pi("b", "s", Idle, time.Now()), pi("b2", "other", Idle, time.Now())}}, noTitle))
+	}
+	if it := show()[c.ID]; it.Column != "inbox" || it.Needs == nil || !it.Needs.WantsReview() {
+		t.Errorf("after the request: %+v", it)
+	}
+	if _, err := RequestReview(Review{Session: "other"}, repo); err != nil {
+		t.Fatal(err)
+	}
+	if show()["pi-other"].Column != "inbox" {
+		t.Error("a request by a thread without a card is not shown")
+	}
+	if err := ReviewDone(repo, "feat", 0); err != nil {
+		t.Fatal(err)
+	}
+	if all := show(); all[c.ID].Column != "active" || len(all) != 1 {
+		t.Errorf("after the review: %+v", all)
+	}
+	if _, err := RequestReview(Review{Session: "s"}, repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := Dismiss(show()[c.ID]); err != nil {
+		t.Fatal(err)
+	}
+	if show()[c.ID].Column != "active" {
+		t.Error("dismissing did not withdraw the request")
+	}
+}
+
+func TestPiBeside(t *testing.T) {
+	l := Live{
+		Open: map[string]OpenBlock{"nvim": {Window: "w"}, "pi": {Window: "w"}, "far": {Window: "v"}},
+		Pis:  []LivePi{{Block: "far", Window: "v"}, {Block: "pi", Window: "w"}},
+	}
+	for prefer, want := range map[string]string{"": "pi", "far": "far", "gone": "pi"} {
+		if p, ok := l.PiBeside("nvim", prefer); !ok || p.Block != want {
+			t.Errorf("PiBeside(prefer %q) = %q, want %q", prefer, p.Block, want)
+		}
+	}
+	if _, ok := l.PiBeside("unknown", ""); ok {
+		t.Error("found a Pi beside a block that is not open")
 	}
 }
 
