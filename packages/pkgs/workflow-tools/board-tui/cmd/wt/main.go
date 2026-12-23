@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -27,7 +28,10 @@ type OwnerMeta struct {
 	RexBlock      string `json:"rex_block"`
 	Port          int    `json:"port"`
 	Goal          string `json:"goal"`
-	CreatedAt     string `json:"created_at"`
+	// BaseCommit is where the branch started. While HEAD is still there the
+	// worktree has no work yet, which is not the same as merged.
+	BaseCommit string `json:"base_commit"`
+	CreatedAt  string `json:"created_at"`
 }
 
 type ManagedEntry struct {
@@ -36,11 +40,12 @@ type ManagedEntry struct {
 	Path          string `json:"path"`
 	CanonicalRepo string `json:"canonical_repo"`
 	OwnerPID      int    `json:"owner_pid"`
-	OwnerAlive    bool   `json:"owner_alive"`
+	InUse         bool   `json:"in_use"`
 	OwnerSession  string `json:"owner_session"`
 	Port          int    `json:"port"`
 	Dirty         bool   `json:"dirty"`
 	Merged        bool   `json:"merged"`
+	Empty         bool   `json:"empty"`
 	Goal          string `json:"goal"`
 }
 
@@ -79,6 +84,58 @@ func pidAlive(pid int) bool {
 	}
 	err := syscall.Kill(pid, 0)
 	return err == nil || err == syscall.EPERM
+}
+
+// processDirs returns the working directory of every process of this user. A
+// recorded owner PID says little: the shell that ran `wt create` is soon gone,
+// while Pi, an editor or a build may still be in the worktree.
+func processDirs() ([]string, error) {
+	var dirs []string
+	if links, _ := filepath.Glob("/proc/[0-9]*/cwd"); len(links) > 0 {
+		for _, l := range links {
+			if d, err := os.Readlink(l); err == nil {
+				dirs = append(dirs, d)
+			}
+		}
+		return dirs, nil
+	}
+	// lsof exits 1 when it could not read some process, so go by its output.
+	out, err := exec.Command("lsof", "-w", "-a", "-d", "cwd", "-u", fmt.Sprint(os.Getuid()), "-Fn").Output()
+	for _, line := range strings.Split(string(out), "\n") {
+		if d, ok := strings.CutPrefix(line, "n"); ok {
+			dirs = append(dirs, d)
+		}
+	}
+	if len(dirs) == 0 {
+		return nil, fmt.Errorf("cannot list processes with lsof: %v", err)
+	}
+	return dirs, nil
+}
+
+func inUse(path string, dirs []string) bool {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	for _, d := range dirs {
+		if d == path || strings.HasPrefix(d, path+string(os.PathSeparator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// mergedPR reports whether a merged pull request had exactly this commit as its
+// head. Squash merges leave the branch's own commits out of the main branch, so
+// git alone cannot tell.
+func mergedPR(path, branch string) bool {
+	head, err := runIn(path, "git", "rev-parse", "HEAD")
+	if err != nil || branch == "" {
+		return false
+	}
+	cmd := exec.Command("gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
+	cmd.Dir = path
+	out, err := cmd.Output()
+	return err == nil && slices.Contains(strings.Fields(string(out)), head)
 }
 
 func slugify(branch string) string {
@@ -174,6 +231,11 @@ func iterManaged() []ManagedEntry {
 	if err != nil {
 		return nil
 	}
+	dirs, err := processDirs()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "wt:", err)
+		os.Exit(1)
+	}
 	var out []ManagedEntry
 	for _, rd := range repos {
 		if !rd.IsDir() {
@@ -193,7 +255,8 @@ func iterManaged() []ManagedEntry {
 			if own == nil {
 				own = &OwnerMeta{}
 			}
-			st, _ := runIn(wpath, "git", "status", "--porcelain")
+			st, stErr := runIn(wpath, "git", "status", "--porcelain")
+			head, _ := runIn(wpath, "git", "rev-parse", "HEAD")
 			br, _ := runIn(wpath, "git", "branch", "--show-current")
 			if br == "" {
 				br = own.Branch
@@ -202,7 +265,7 @@ func iterManaged() []ManagedEntry {
 			merged := false
 			if base != "HEAD" {
 				_, err := runIn(wpath, "git", "merge-base", "--is-ancestor", "HEAD", base)
-				merged = err == nil
+				merged = err == nil && head != own.BaseCommit
 			}
 			out = append(out, ManagedEntry{
 				Repo:          rd.Name(),
@@ -210,10 +273,11 @@ func iterManaged() []ManagedEntry {
 				Path:          wpath,
 				CanonicalRepo: own.CanonicalRepo,
 				OwnerPID:      own.OwnerPID,
-				OwnerAlive:    pidAlive(own.OwnerPID),
+				InUse:         inUse(wpath, dirs) || pidAlive(own.OwnerPID),
 				OwnerSession:  own.OwnerSession,
 				Port:          own.Port,
-				Dirty:         st != "",
+				Dirty:         stErr != nil || st != "",
+				Empty:         head != "" && head == own.BaseCommit,
 				Merged:        merged,
 				Goal:          own.Goal,
 			})
@@ -228,17 +292,18 @@ func iterManaged() []ManagedEntry {
 	return out
 }
 
-func splitPositional(args []string) (string, []string) {
-	var pos string
-	var flags []string
-	for i := 0; i < len(args); i++ {
-		if !strings.HasPrefix(args[i], "-") && pos == "" {
-			pos = args[i]
-		} else {
-			flags = append(flags, args[i])
+// parseOne reads flags before and after one positional argument.
+func parseOne(fs *flag.FlagSet, args []string) string {
+	_ = fs.Parse(args)
+	pos := fs.Arg(0)
+	if fs.NArg() > 1 {
+		_ = fs.Parse(fs.Args()[1:])
+		if fs.NArg() > 0 {
+			fmt.Fprintf(os.Stderr, "%s: unexpected argument %q\n", fs.Name(), fs.Arg(0))
+			os.Exit(2)
 		}
 	}
-	return pos, flags
+	return pos
 }
 
 func main() {
@@ -251,7 +316,6 @@ func main() {
 
 	switch sub {
 	case "create":
-		branch, fargs := splitPositional(rest)
 		fs := flag.NewFlagSet("wt create", flag.ExitOnError)
 		repoFlag := fs.String("repo", "", "")
 		baseFlag := fs.String("base", "", "")
@@ -259,7 +323,7 @@ func main() {
 		pidFlag := fs.Int("pid", 0, "")
 		goalFlag := fs.String("goal", "", "")
 		asJSON := fs.Bool("json", false, "")
-		_ = fs.Parse(fargs)
+		branch := parseOne(fs, rest)
 		if branch == "" {
 			fmt.Fprintln(os.Stderr, "usage: wt create <branch> [flags]")
 			os.Exit(2)
@@ -269,11 +333,21 @@ func main() {
 		slug := slugify(branch)
 		dest := filepath.Join(wtRoot(), repoName, slug)
 		_ = os.MkdirAll(filepath.Dir(dest), 0o755)
+		baseCommit := ""
 		if _, err := os.Stat(dest); err == nil {
-			own := loadOwner(dest)
-			if own != nil && pidAlive(own.OwnerPID) && own.OwnerSession != *sessFlag {
-				fmt.Fprintf(os.Stderr, "Worktree %s is actively owned by PID %d (session %s). Refusing to collide.\n", dest, own.OwnerPID, own.OwnerSession)
+			// Two branch names can have the same directory name (feat/x and feat-x).
+			if cur, _ := runIn(dest, "git", "branch", "--show-current"); cur != branch {
+				fmt.Fprintf(os.Stderr, "wt: %s already has branch %q checked out\n", dest, cur)
 				os.Exit(2)
+			}
+			dirs, err := processDirs()
+			own := loadOwner(dest)
+			if err != nil || inUse(dest, dirs) || (own != nil && pidAlive(own.OwnerPID)) {
+				fmt.Fprintf(os.Stderr, "wt: %s is in use by another process\n", dest)
+				os.Exit(2)
+			}
+			if own != nil {
+				baseCommit = own.BaseCommit
 			}
 		} else {
 			base := *baseFlag
@@ -283,14 +357,11 @@ func main() {
 			if _, err := runIn(repo, "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 				mustRunIn(repo, "git", "worktree", "add", dest, branch)
 			} else {
-				mustRunIn(repo, "git", "worktree", "add", "-b", branch, dest, base)
+				mustRunIn(repo, "git", "worktree", "add", "--no-track", "-b", branch, dest, base)
+				baseCommit = mustRunIn(dest, "git", "rev-parse", "HEAD")
 			}
 		}
 		ensureContextExcluded(dest)
-		pid := *pidFlag
-		if pid == 0 {
-			pid = os.Getppid()
-		}
 		sess := *sessFlag
 		if sess == "" {
 			sess = os.Getenv("PI_SESSION_ID")
@@ -301,11 +372,12 @@ func main() {
 			CanonicalRepo: repo,
 			WorktreePath:  dest,
 			OwnerSession:  sess,
-			OwnerPID:      pid,
+			OwnerPID:      *pidFlag,
 			RexWindow:     os.Getenv("REX_WINDOW"),
 			RexBlock:      os.Getenv("REX_BLOCK"),
 			Port:          allocPort(repoName, slug),
 			Goal:          *goalFlag,
+			BaseCommit:    baseCommit,
 			CreatedAt:     time.Now().UTC().Format(time.RFC3339),
 		}
 		saveOwner(dest, meta)
@@ -334,9 +406,9 @@ func main() {
 			return
 		}
 		for _, it := range items {
-			st := "DEAD"
-			if it.OwnerAlive {
-				st = "LIVE"
+			st := "idle"
+			if it.InUse {
+				st = "used"
 			}
 			dirty := "clean"
 			if it.Dirty {
@@ -345,17 +417,18 @@ func main() {
 			merged := "unmerged"
 			if it.Merged {
 				merged = "merged"
+			} else if it.Empty {
+				merged = "empty"
 			}
 			fmt.Printf("%-14s %-30s %-5s %-6s %-9s port=%-5d %s\n", it.Repo, it.Branch, st, dirty, merged, it.Port, it.Path)
 		}
 
 	case "claim":
-		target, fargs := splitPositional(rest)
 		fs := flag.NewFlagSet("wt claim", flag.ExitOnError)
 		sessFlag := fs.String("session", "", "")
 		pidFlag := fs.Int("pid", 0, "")
 		force := fs.Bool("force", false, "")
-		_ = fs.Parse(fargs)
+		target := parseOne(fs, rest)
 		if _, err := os.Stat(target); err != nil {
 			found := ""
 			for _, it := range iterManaged() {
@@ -383,11 +456,7 @@ func main() {
 			os.Exit(2)
 		}
 		own.OwnerSession = mySess
-		if *pidFlag != 0 {
-			own.OwnerPID = *pidFlag
-		} else {
-			own.OwnerPID = os.Getppid()
-		}
+		own.OwnerPID = *pidFlag
 		if b := os.Getenv("REX_BLOCK"); b != "" {
 			own.RexBlock = b
 		}
@@ -401,7 +470,7 @@ func main() {
 		_ = fs.Parse(rest)
 		removed, flagged := 0, 0
 		for _, it := range iterManaged() {
-			if it.OwnerAlive {
+			if it.InUse {
 				continue
 			}
 			if it.Dirty {
@@ -409,7 +478,12 @@ func main() {
 				fmt.Printf("[SKIP dirty]    %s/%s  (%s)\n", it.Repo, it.Branch, it.Path)
 				continue
 			}
-			if !it.Merged && !*unmerged {
+			if it.Empty && !*unmerged {
+				flagged++
+				fmt.Printf("[SKIP no work]  %s/%s  (%s)\n", it.Repo, it.Branch, it.Path)
+				continue
+			}
+			if !it.Merged && !*unmerged && !mergedPR(it.Path, it.Branch) {
 				flagged++
 				fmt.Printf("[SKIP unmerged] %s/%s  (%s)\n", it.Repo, it.Branch, it.Path)
 				continue
@@ -419,11 +493,13 @@ func main() {
 				removed++
 				continue
 			}
-			if it.CanonicalRepo != "" {
-				_, _ = runIn(it.CanonicalRepo, "git", "worktree", "remove", it.Path)
-				_, _ = runIn(it.CanonicalRepo, "git", "worktree", "prune")
+			// git refuses when something changed since the check, so its answer
+			// is final: never delete the directory behind its back.
+			if out, err := runIn(it.Path, "git", "worktree", "remove", it.Path); err != nil {
+				flagged++
+				fmt.Printf("[SKIP failed]   %s/%s: %s\n", it.Repo, it.Branch, out)
+				continue
 			}
-			_ = os.RemoveAll(it.Path)
 			fmt.Printf("[REMOVED]       %s/%s\n", it.Repo, it.Branch)
 			removed++
 		}

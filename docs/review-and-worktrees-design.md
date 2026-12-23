@@ -195,11 +195,13 @@ Separate **reusable domain knowledge** from **active conversation state**:
     - On the Board it lives as the middle column; when inside a `Thread` or `Review Desk`, `Inbox (I)` slides out that exact same component on demand.
 18. **Work State ≠ Process State (Nothing Silently Moves to Dormant):**
     - The **Board** (`Active`, `Inbox`, `Blocked`, `Todo`, `Done`) is the durable source of truth for *what you are working on* — never open Rex tabs.
+    - **As built:** Pi's state is read from Rex and never stored. An agent that finishes, fails or asks something is *shown* in the Inbox until you reply to, move or dismiss it; the card keeps its own column. Running agents without a card are shown too, marked "no card".
     - **Nothing leaves the Board automatically.** A card only moves to `Done` when you finish/archive it (or its PR merges).
     - **"Sleeping / 0 RAM" is purely an underlying process optimization, not a separate bucket:** a `Blocked` (or idle) card stays visibly on the Board so you never lose the plot, even if its `pi` process is stopped to save VM RAM — clicking `Open Thread` transparently runs `pi --session <id>` to wake it up.
     - Past finished work is still searchable anytime via `board-manager` ("find that thread from 3 days ago") or `D` (Done).
 19. **Dedicated `Sessions Map` View (Toggleable Inside the Board Block — Lazy & Bounded):**
     - Lives as a toggleable view (`Board` ↔ `Sessions Map`) inside the Corral Board block — **not** its own Rex window, keeping the Rex sidebar minimal.
+    - **Changed in use (Dec 23):** the 2D grid below left no room for titles and hid sessions behind "+N more", so it is now one searchable list grouped by the same time ranges, with `←`/`→` to pick a repo.
     - 2D swimlane kanban: **vertical axis = Repo** (`ARRIS`, `nixcfg`, etc.), **horizontal columns = how long since last active** (`Active / Today` · `Dormant 1–3 Days` · `Dormant 4–7 Days` · `8–30 Days` · `1 Month+` collapsed).
     - **Performance constraint:** constructed **lazily on toggle** (zero background indexing cost, like `pi --resume`) and **bounded at 30 days by default** using fast `mtime` filtering — sessions older than 1 month aren't loaded unless explicitly requested.
 20. **Review Desk File Tree (`Changed Tree` ↔ `Full Repo Tree` Toggle):**

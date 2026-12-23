@@ -1,817 +1,743 @@
+// Command board-tui shows the board, the inbox and past Pi sessions in a terminal.
 package main
 
 import (
-	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
+	"board-tui/internal/board"
+
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
-const wipCap = 3
+const refreshEvery = 2 * time.Second
 
-// Solarized Light + Rex Buttercream palette (matches packages/wrapper-manager/editors/config/theme/theme.json)
-var (
-	colBg       = lipgloss.Color("#fdf6e3")
-	colElev     = lipgloss.Color("#eee8d5")
-	colTopbar   = lipgloss.Color("#ddd6c1")
-	colCard     = lipgloss.Color("#fffbf2")
-	colSelected = lipgloss.Color("#dfca88")
-	colBorder   = lipgloss.Color("#c4bba3")
-	colText     = lipgloss.Color("#586e75")
-	colStrong   = lipgloss.Color("#3b4b50")
-	colMuted    = lipgloss.Color("#93a1a1")
-	colGold     = lipgloss.Color("#b58900")
-	colBrown    = lipgloss.Color("#584c27")
-	colRed      = lipgloss.Color("#dc322f")
-	colOrange   = lipgloss.Color("#cb4b16")
-	colBlue     = lipgloss.Color("#268bd2")
-	colGreen    = lipgloss.Color("#859900")
-	colViolet   = lipgloss.Color("#6c71c4")
+type view int
+
+const (
+	viewBoard view = iota
+	viewSessions
+	viewPlaces // Choosing where to start a card.
+	viewHelp
 )
 
-type Card struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Priority    string `json:"priority"`
-	Col         string `json:"col"`
-	Repo        string `json:"repo"`
-	Branch      string `json:"branch"`
-	Worktree    string `json:"worktree"`
-	Skill       string `json:"skill"`
-	WaitingOn   string `json:"waiting_on"`
-	PiSessionID string `json:"pi_session_id"`
-	RexWindow   string `json:"rex_window"`
-	Sleeping    bool   `json:"sleeping"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
-}
+type (
+	tickMsg  struct{}
+	itemsMsg struct {
+		items []board.Item
+		err   error
+	}
+	sessionsMsg struct {
+		sessions []board.Session
+		days     int
+		err      error
+	}
+	placesMsg []place
+	tailMsg   struct{ session, prompt, reply string }
+	// doneMsg is the result of an action. retry repeats it with force.
+	doneMsg struct {
+		text   string
+		err    error
+		retry  tea.Cmd
+		opened bool
+	}
+)
 
-type BoardFile struct {
-	Version int    `json:"version"`
-	Cards   []Card `json:"cards"`
+type place struct {
+	dir  string
+	repo bool
 }
-
-type SessionItem struct {
-	ID      string `json:"id"`
-	Repo    string `json:"repo"`
-	Title   string `json:"title"`
-	MinsAgo int    `json:"mins_ago"`
-	Bucket  string `json:"bucket"`
-	Path    string `json:"path"`
-}
-
-type tickMsg time.Time
-type sessionsLoadedMsg []SessionItem
-type statusMsg string
 
 type model struct {
 	inboxOnly     bool
-	showMore      bool
-	sessionsView  bool
-	loadedOlder   bool
-	addingTodo    bool
-	todoInput     textinput.Model
-	cards         []Card
-	sessions      []SessionItem
-	sessionsReady bool
-	selCol        int
-	selRow        int
-	sessCol       int
-	sessRow       int
-	width         int
-	height        int
-	status        string
+	width, height int
+	view          view
+
+	items    []board.Item
+	loaded   bool
+	liveErr  error
+	more     bool
+	col, row int
+	selID    string // Keeps the selection on its card when others move.
+	details  bool
+	tail     tailMsg
+
+	sessions     []board.Session
+	sessionsDays int
+	sessionsErr  error
+	loading      bool
+	repo         string // "" for all.
+	filter       string
+	sess         int
+	sessID       string
+
+	places   []place
+	place    int
+	worktree bool
+	starting board.Item
+
+	input   textinput.Model
+	asking  string // What the input line is for; "" when closed.
+	target  board.Item
+	message string
+	failed  bool
+	// retry is what pressing confirmKey again does.
+	retry      tea.Cmd
+	confirmKey string
+	lastKey    string
 }
 
-func boardPath() string {
-	dir := os.Getenv("BOARD_STATE_DIR")
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".local", "state", "board")
+func newModel(inboxOnly bool) model {
+	in := textinput.New()
+	in.Prompt = ""
+	in.CharLimit = 2000
+	return model{inboxOnly: inboxOnly, input: in, width: 80, height: 24, worktree: true, sessionsDays: 30, col: 0}
+}
+
+func (m model) Init() tea.Cmd { return tea.Batch(loadItems, tick()) }
+
+func tick() tea.Cmd {
+	return tea.Tick(refreshEvery, func(time.Time) tea.Msg { return tickMsg{} })
+}
+
+func loadItems() tea.Msg {
+	items, err := board.Snapshot()
+	return itemsMsg{items, err}
+}
+
+func loadSessions(days int) tea.Cmd {
+	return func() tea.Msg {
+		s, err := board.Sessions(days)
+		return sessionsMsg{s, days, err}
 	}
-	return filepath.Join(dir, "board.json")
 }
 
-func loadCards() []Card {
-	raw, err := os.ReadFile(boardPath())
+func loadPlaces() tea.Msg {
+	sessions, err := board.Sessions(0)
 	if err != nil {
-		return nil
+		return doneMsg{err: err}
 	}
-	var bf BoardFile
-	if err := json.Unmarshal(raw, &bf); err != nil {
-		return nil
+	var out placesMsg
+	for _, dir := range board.Places(sessions) {
+		out = append(out, place{dir, board.IsRepo(dir)})
 	}
-	return bf.Cards
+	return out
 }
 
-func prioRank(p string) int {
-	switch p {
-	case "P0":
-		return 0
-	case "P1":
-		return 1
-	case "P2":
-		return 2
-	default:
-		return 3
+func loadTail(session string) tea.Cmd {
+	return func() tea.Msg {
+		prompt, reply := board.Tail(board.SessionFile(session))
+		return tailMsg{session, prompt, reply}
 	}
 }
 
-func ageStr(iso string) string {
-	if iso == "" {
-		return "—"
+// act runs an action that can be repeated with force when a limit stops it.
+func act(text string, do func(force bool) error) tea.Cmd {
+	run := func(force bool) tea.Msg {
+		err := do(force)
+		msg := doneMsg{text: text, err: err}
+		if errors.Is(err, board.ErrWIP) || errors.Is(err, board.ErrWorking) {
+			msg.retry = func() tea.Msg {
+				return doneMsg{text: text, err: do(true)}
+			}
+		}
+		return msg
 	}
-	t, err := time.Parse(time.RFC3339, iso)
-	if err != nil {
-		return "—"
-	}
-	d := time.Since(t)
-	if d < 0 {
-		d = 0
-	}
+	return func() tea.Msg { return run(false) }
+}
+
+func (m model) columns() []string {
 	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	default:
-		return fmt.Sprintf("%dd", int(d.Hours()/24))
-	}
-}
-
-func tickCmd() tea.Cmd {
-	return tea.Tick(2*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
-}
-
-func fetchSessionsCmd(days int) tea.Cmd {
-	return func() tea.Msg {
-		out, err := exec.Command("board", "sessions", "--days", fmt.Sprintf("%d", days), "--json").Output()
-		if err != nil {
-			return sessionsLoadedMsg(nil)
-		}
-		var items []SessionItem
-		_ = json.Unmarshal(out, &items)
-		return sessionsLoadedMsg(items)
-	}
-}
-
-func openSessionInRexCmd(s SessionItem) tea.Cmd {
-	return func() tea.Msg {
-		label := fmt.Sprintf("[%s] %s", s.Repo, s.Title)
-		if len(label) > 42 {
-			label = label[:41] + "…"
-		}
-		out, err := exec.Command("rex", "window", "new", label, "--", "pi", "--session", s.Path).CombinedOutput()
-		if err != nil {
-			return statusMsg("rex error: " + strings.TrimSpace(string(out)))
-		}
-		return statusMsg("Opened session in Rex: " + s.Repo)
-	}
-}
-
-func runBoardCmd(args ...string) tea.Cmd {
-	return func() tea.Msg {
-		out, err := exec.Command("board", args...).CombinedOutput()
-		if err != nil {
-			return statusMsg(strings.TrimSpace(string(out)))
-		}
-		return statusMsg(strings.TrimSpace(string(out)))
-	}
-}
-
-func initialModel(inboxOnly bool) model {
-	ti := textinput.New()
-	ti.Placeholder = "New Todo title (Enter to save, Esc to cancel)..."
-	ti.CharLimit = 140
-	ti.Width = 56
-	return model{
-		inboxOnly: inboxOnly,
-		todoInput: ti,
-		cards:     loadCards(),
-		width:     110,
-		height:    34,
-	}
-}
-
-func (m model) Init() tea.Cmd {
-	return tickCmd()
-}
-
-func (m model) visibleCols() []string {
-	if m.inboxOnly {
+	case m.inboxOnly:
 		return []string{"inbox"}
-	}
-	if m.showMore {
-		return []string{"todo", "active", "inbox", "blocked", "done"}
+	case m.more:
+		return board.Columns
 	}
 	return []string{"active", "inbox", "blocked"}
 }
 
-func (m model) cardsInCol(col string) []Card {
-	var out []Card
-	for _, c := range m.cards {
-		if c.Col == col {
-			out = append(out, c)
+func (m model) inColumn(col string) []board.Item {
+	var out []board.Item
+	for _, it := range m.items {
+		if it.Column == col {
+			out = append(out, it)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		return prioRank(out[i].Priority) < prioRank(out[j].Priority)
-	})
 	return out
 }
 
-func (m *model) clampSelection() {
-	cols := m.visibleCols()
-	if m.selCol >= len(cols) {
-		m.selCol = len(cols) - 1
+func (m model) selected() (board.Item, bool) {
+	list := m.inColumn(m.columns()[m.col])
+	if m.row < len(list) {
+		return list[m.row], true
 	}
-	if m.selCol < 0 {
-		m.selCol = 0
+	return board.Item{}, false
+}
+
+// settle keeps the selection valid. With follow it stays on the same card if
+// that is still in the column; otherwise it stays in the same place.
+func (m *model) settle(follow bool) {
+	m.col = min(max(m.col, 0), len(m.columns())-1)
+	list := m.inColumn(m.columns()[m.col])
+	if follow {
+		if i := slices.IndexFunc(list, func(it board.Item) bool { return it.ID == m.selID }); i >= 0 {
+			m.row = i
+		}
 	}
-	list := m.cardsInCol(cols[m.selCol])
-	if len(list) == 0 {
-		m.selRow = 0
-	} else if m.selRow >= len(list) {
-		m.selRow = len(list) - 1
-	}
-	if m.selRow < 0 {
-		m.selRow = 0
+	m.row = min(max(m.row, 0), max(len(list)-1, 0))
+	m.selID = ""
+	if it, ok := m.selected(); ok {
+		m.selID = it.ID
 	}
 }
 
-func (m model) sessionBuckets() []string {
-	if m.loadedOlder {
-		return []string{"today", "1-3d", "4-7d", "8-30d", "1m+"}
-	}
-	return []string{"today", "1-3d", "4-7d", "8-30d"}
-}
-
-func (m model) sessionsInBucket(bucket string) []SessionItem {
-	var out []SessionItem
+func (m model) shownSessions() []board.Session {
+	var out []board.Session
+	words := strings.Fields(strings.ToLower(m.filter))
 	for _, s := range m.sessions {
-		if s.Bucket == bucket {
+		if m.repo != "" && s.Repo != m.repo {
+			continue
+		}
+		text := strings.ToLower(s.Repo + " " + s.Title + " " + s.Dir + " " + s.ID)
+		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
 			out = append(out, s)
 		}
 	}
 	return out
 }
 
-func (m *model) clampSessionSel() {
-	buckets := m.sessionBuckets()
-	if m.sessCol >= len(buckets) {
-		m.sessCol = len(buckets) - 1
+// repos lists the sessions' repositories, most recently used first, after "" for all.
+func (m model) repos() []string {
+	out := []string{""}
+	for _, s := range m.sessions {
+		if !slices.Contains(out, s.Repo) {
+			out = append(out, s.Repo)
+		}
 	}
-	if m.sessCol < 0 {
-		m.sessCol = 0
+	return out
+}
+
+func (m *model) settleSessions(follow bool) {
+	list := m.shownSessions()
+	if follow {
+		if i := slices.IndexFunc(list, func(s board.Session) bool { return s.ID == m.sessID }); i >= 0 {
+			m.sess = i
+		}
 	}
-	list := m.sessionsInBucket(buckets[m.sessCol])
-	if len(list) == 0 {
-		m.sessRow = 0
-	} else if m.sessRow >= len(list) {
-		m.sessRow = len(list) - 1
-	}
-	if m.sessRow < 0 {
-		m.sessRow = 0
+	m.sess = min(max(m.sess, 0), max(len(list)-1, 0))
+	m.sessID = ""
+	if m.sess < len(list) {
+		m.sessID = list[m.sess].ID
 	}
 }
 
-func (m model) selectedSession() *SessionItem {
-	buckets := m.sessionBuckets()
-	if m.sessCol < 0 || m.sessCol >= len(buckets) {
-		return nil
+func (m model) shownPlaces() []place {
+	var out []place
+	text := strings.TrimSpace(m.input.Value())
+	for _, p := range m.places {
+		if strings.Contains(strings.ToLower(p.dir), strings.ToLower(text)) || strings.Contains(board.ShortDir(p.dir), text) {
+			out = append(out, p)
+		}
 	}
-	list := m.sessionsInBucket(buckets[m.sessCol])
-	if m.sessRow < 0 || m.sessRow >= len(list) {
-		return nil
+	if strings.HasPrefix(text, "/") || strings.HasPrefix(text, "~/") {
+		if dir := board.ExpandHome(text); isDir(dir) && !slices.ContainsFunc(out, func(p place) bool { return p.dir == dir }) {
+			out = append([]place{{dir, board.IsRepo(dir)}}, out...)
+		}
 	}
-	s := list[m.sessRow]
-	return &s
+	return out
 }
 
-func (m model) selectedCard() *Card {
-	cols := m.visibleCols()
-	if m.selCol < 0 || m.selCol >= len(cols) {
-		return nil
-	}
-	list := m.cardsInCol(cols[m.selCol])
-	if m.selRow < 0 || m.selRow >= len(list) {
-		return nil
-	}
-	c := list[m.selRow]
-	return &c
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
 }
+
+// detailSession is the session the details panel is about.
+func (m model) detailSession() string {
+	if m.view == viewSessions {
+		return m.sessID
+	}
+	if it, ok := m.selected(); ok {
+		return it.SessionID
+	}
+	return ""
+}
+
+func (m model) refreshTail() tea.Cmd {
+	if id := m.detailSession(); m.details && id != "" {
+		return loadTail(id)
+	}
+	return nil
+}
+
+func (m *model) say(text string, failed bool) { m.message, m.failed = text, failed }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		m.height = msg.Height
-		return m, nil
+		m.width, m.height = msg.Width, msg.Height
 
 	case tickMsg:
-		m.cards = loadCards()
-		m.clampSelection()
-		return m, tickCmd()
+		// The next tick waits for this load, so slow loads cannot pile up.
+		return m, func() tea.Msg { return tickedMsg{loadItems().(itemsMsg)} }
 
-	case sessionsLoadedMsg:
-		m.sessions = msg
-		m.sessionsReady = true
-		m.clampSessionSel()
-		return m, nil
+	case tickedMsg:
+		next, cmd := m.Update(msg.itemsMsg)
+		return next, tea.Batch(cmd, tick())
 
-	case statusMsg:
-		m.cards = loadCards()
-		m.clampSelection()
-		if string(msg) != "" {
-			m.status = string(msg)
+	case itemsMsg:
+		m.liveErr, m.loaded = msg.err, true
+		if msg.items != nil || msg.err == nil {
+			m.items = msg.items
 		}
-		return m, nil
+		m.settle(true)
+		return m, m.refreshTail()
 
-	case tea.MouseMsg:
-		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
-			// Top bar click zones (row 0-1)
-			if msg.Y <= 1 && !m.inboxOnly {
-				if msg.X >= m.width-34 && msg.X < m.width-20 {
-					m.showMore = !m.showMore
-					m.clampSelection()
-					return m, nil
-				}
-				if msg.X >= m.width-20 {
-					m.sessionsView = !m.sessionsView
-					if m.sessionsView && !m.sessionsReady {
-						return m, fetchSessionsCmd(30)
-					}
-					return m, nil
-				}
+	case sessionsMsg:
+		if msg.days == m.sessionsDays {
+			m.sessions, m.sessionsErr, m.loading = msg.sessions, msg.err, false
+			if !slices.Contains(m.repos(), m.repo) {
+				m.repo = ""
 			}
-			// Column + card click
-			if !m.sessionsView && msg.Y >= 3 {
-				cols := m.visibleCols()
-				colW := max(1, (m.width-2)/len(cols))
-				ci := (msg.X - 1) / colW
-				if ci >= 0 && ci < len(cols) {
-					m.selCol = ci
-					ri := (msg.Y - 4) / 6
-					list := m.cardsInCol(cols[ci])
-					if ri >= 0 && ri < len(list) {
-						m.selRow = ri
-					}
-					m.clampSelection()
-				}
-			}
+			m.settleSessions(true)
 		}
-		return m, nil
+		return m, m.refreshTail()
 
-	case tea.KeyMsg:
-		if m.addingTodo {
-			switch msg.String() {
-			case "esc":
-				m.addingTodo = false
-				m.todoInput.Reset()
-				return m, nil
-			case "enter":
-				title := strings.TrimSpace(m.todoInput.Value())
-				m.addingTodo = false
-				m.todoInput.Reset()
-				if title != "" {
-					return m, runBoardCmd("add", title, "-p", "P1", "--col", "todo")
-				}
-				return m, nil
-			default:
-				var cmd tea.Cmd
-				m.todoInput, cmd = m.todoInput.Update(msg)
-				return m, cmd
+	case placesMsg:
+		m.places = msg
+		m.place = 0
+		// Start with the repository the card already names.
+		for i, p := range m.shownPlaces() {
+			if m.starting.Repo != "" && board.RepoName(p.dir) == m.starting.Repo {
+				m.place = i
+				break
 			}
 		}
 
-		switch msg.String() {
-		case "q", "ctrl+c":
-			return m, tea.Quit
-		case "esc":
-			if m.inboxOnly {
+	case tailMsg:
+		m.tail = msg
+
+	case doneMsg:
+		m.retry = msg.retry
+		switch {
+		case msg.retry != nil:
+			m.confirmKey = m.lastKey
+			m.say(sentence(msg.err)+". Press "+keyName(m.confirmKey)+" again to do it anyway.", true)
+		case msg.err != nil:
+			m.say(sentence(msg.err), true)
+		default:
+			m.say(msg.text, false)
+			if msg.opened && m.inboxOnly {
 				return m, tea.Quit
 			}
-			if m.sessionsView {
-				m.sessionsView = false
-				return m, nil
-			}
-		case "r":
-			m.cards = loadCards()
-			m.clampSelection()
-			if m.sessionsView {
-				days := 30
-				if m.loadedOlder {
-					days = 0
-				}
-				return m, fetchSessionsCmd(days)
-			}
-			m.status = "Refreshed."
-			return m, nil
-		case "m", "M":
-			if !m.inboxOnly && !m.sessionsView {
-				m.showMore = !m.showMore
-				m.clampSelection()
-			}
-		case "o", "O":
-			if m.sessionsView {
-				m.loadedOlder = !m.loadedOlder
-				m.sessionsReady = false
-				days := 30
-				if m.loadedOlder {
-					days = 0
-				}
-				return m, fetchSessionsCmd(days)
-			}
-		case "s", "S":
-			if !m.inboxOnly {
-				m.sessionsView = !m.sessionsView
-				if m.sessionsView && !m.sessionsReady {
-					return m, fetchSessionsCmd(30)
-				}
-			}
-		case "n", "N":
-			if !m.inboxOnly && !m.sessionsView {
-				m.addingTodo = true
-				m.todoInput.Focus()
-				return m, textinput.Blink
-			}
-		case "left", "h":
-			if m.sessionsView {
-				if m.sessCol > 0 {
-					m.sessCol--
-					m.clampSessionSel()
-				}
-			} else if m.selCol > 0 {
-				m.selCol--
-				m.clampSelection()
-			}
-		case "right", "l", "tab":
-			if m.sessionsView {
-				buckets := m.sessionBuckets()
-				m.sessCol = (m.sessCol + 1) % len(buckets)
-				m.clampSessionSel()
-			} else {
-				cols := m.visibleCols()
-				m.selCol = (m.selCol + 1) % len(cols)
-				m.clampSelection()
-			}
-		case "down", "j":
-			if m.sessionsView {
-				m.sessRow++
-				m.clampSessionSel()
-			} else {
-				m.selRow++
-				m.clampSelection()
-			}
-		case "up", "k":
-			if m.sessionsView {
-				if m.sessRow > 0 {
-					m.sessRow--
-					m.clampSessionSel()
-				}
-			} else if m.selRow > 0 {
-				m.selRow--
-				m.clampSelection()
-			}
-		case "enter":
-			if m.sessionsView {
-				if s := m.selectedSession(); s != nil {
-					return m, openSessionInRexCmd(*s)
-				}
-				return m, nil
-			}
-			if c := m.selectedCard(); c != nil {
-				if c.Col == "todo" {
-					return m, runBoardCmd("start", c.ID)
-				}
-				return m, runBoardCmd("focus", c.ID)
-			}
-		case "z":
-			if c := m.selectedCard(); c != nil {
-				return m, runBoardCmd("sleep", c.ID)
-			}
-		case "d":
-			if c := m.selectedCard(); c != nil {
-				return m, runBoardCmd("move", c.ID, "done")
-			}
-		case "b":
-			if c := m.selectedCard(); c != nil {
-				return m, runBoardCmd("move", c.ID, "blocked")
-			}
-		case "i":
-			if c := m.selectedCard(); c != nil {
-				return m, runBoardCmd("move", c.ID, "inbox")
-			}
 		}
+		return m, loadItems
+
+	case tea.MouseMsg:
+		return m.mouse(msg)
+
+	case tea.KeyMsg:
+		return m.key(msg)
 	}
 	return m, nil
 }
 
-func prioBadge(p string, bg lipgloss.Color) string {
-	fg := colMuted
-	switch p {
-	case "P0":
-		fg = colRed
-	case "P1":
-		fg = colOrange
-	case "P2":
-		fg = colBlue
-	}
-	return lipgloss.NewStyle().Bold(true).Foreground(fg).Background(bg).Render(p)
+type tickedMsg struct{ itemsMsg }
+
+func sentence(err error) string {
+	s := err.Error()
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func (m model) renderHeader() string {
-	activeN := len(m.cardsInCol("active"))
-	wipColor := colGreen
-	if activeN >= wipCap {
-		wipColor = colOrange
+func keyName(k string) string {
+	if k == "enter" {
+		return "Enter"
 	}
-	title := "CORRAL BOARD"
-	if m.inboxOnly {
-		title = "INBOX (ON ME)"
-	} else if m.sessionsView {
-		title = "SESSIONS MAP (LAZY <=30d)"
-	}
-	left := lipgloss.NewStyle().Bold(true).Background(colTopbar).Foreground(colBrown).Render(" " + title)
-	wip := lipgloss.NewStyle().Bold(true).Background(colTopbar).Foreground(wipColor).Render(fmt.Sprintf("ACTIVE %d/%d", activeN, wipCap))
-
-	var right string
-	if m.inboxOnly {
-		right = lipgloss.NewStyle().Background(colTopbar).Foreground(colText).Render("[Enter] Focus  [d] Done  [Esc] Close ")
-	} else {
-		moreLbl := "More [M]"
-		if m.showMore {
-			moreLbl = "Less [M]"
-		}
-		mapLbl := "Sessions [S]"
-		if m.sessionsView {
-			mapLbl = "← Board [S]"
-		}
-		sp := lipgloss.NewStyle().Background(colTopbar).Foreground(colBrown)
-		right = sp.Render("+Todo [N]  ") + wip + sp.Render(fmt.Sprintf("  %s  %s ", moreLbl, mapLbl))
-	}
-
-	gap := max(1, m.width-lipgloss.Width(left)-lipgloss.Width(right))
-	bar := left + lipgloss.NewStyle().Background(colTopbar).Render(strings.Repeat(" ", gap)) + right
-	return lipgloss.NewStyle().
-		Background(colTopbar).
-		Foreground(colBrown).
-		Width(m.width).
-		MaxWidth(m.width).
-		MaxHeight(1).
-		Render(bar)
+	return k
 }
 
-func (m model) renderCard(c Card, innerLaneW int, selected bool) string {
-	// innerLaneW is the interior width of the lane. Card border takes 2 chars, padding takes 2 chars.
-	cardContentW := max(10, innerLaneW-4)
-	borderCol := colBorder
-	bg := colCard
-	if selected {
-		borderCol = colGold
-		bg = colSelected
+func (m model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if msg.Action != tea.MouseActionPress || m.asking != "" {
+		return m, nil
 	}
-	sp := lipgloss.NewStyle().Background(bg)
-	stateChip := lipgloss.NewStyle().Background(bg).Foreground(colGreen).Bold(true).Render("● live")
-	if c.Sleeping {
-		stateChip = lipgloss.NewStyle().Background(bg).Foreground(colMuted).Render("zZ 0 RAM")
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		return m.press("up")
+	case tea.MouseButtonWheelDown:
+		return m.press("down")
+	case tea.MouseButtonLeft:
+	default:
+		return m, nil
 	}
-	age := lipgloss.NewStyle().Background(bg).Foreground(colMuted).Render(ageStr(c.UpdatedAt))
-	top := sp.Width(cardContentW).Render(prioBadge(c.Priority, bg) + sp.Render(" ") + stateChip + sp.Render("  ") + age)
-
-	title := lipgloss.NewStyle().Background(bg).Bold(true).Foreground(colStrong).Width(cardContentW).Render(c.Title)
-
-	metaParts := []string{}
-	if c.Repo != "" {
-		metaParts = append(metaParts, c.Repo)
+	_, zones := m.draw()
+	for _, z := range slices.Backward(zones) {
+		if !z.has(msg.X, msg.Y) {
+			continue
+		}
+		if z.key != "" {
+			return m.press(z.key)
+		}
+		// A click selects; a click on the selection opens it.
+		switch m.view {
+		case viewBoard:
+			if z.col == m.col && z.row == m.row {
+				return m.press("enter")
+			}
+			m.col, m.row = z.col, z.row
+			m.settle(false)
+		case viewSessions:
+			if z.row == m.sess {
+				return m.press("enter")
+			}
+			m.sess = z.row
+			m.settleSessions(false)
+		case viewPlaces:
+			if z.row == m.place {
+				return m.press("enter")
+			}
+			m.place = z.row
+		}
+		return m, m.refreshTail()
 	}
-	if c.Branch != "" {
-		metaParts = append(metaParts, c.Branch)
-	}
-	meta := lipgloss.NewStyle().Background(bg).Foreground(colText).Width(cardContentW).Render(strings.Join(metaParts, " · "))
-
-	lines := []string{top, title, meta}
-	if c.WaitingOn != "" {
-		lines = append(lines, lipgloss.NewStyle().Background(bg).Foreground(colOrange).Width(cardContentW).Render("wait: "+c.WaitingOn))
-	}
-	body := strings.Join(lines, "\n")
-
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(borderCol).
-		BorderBackground(colElev).
-		Background(bg).
-		Foreground(colStrong).
-		Width(innerLaneW - 2).
-		Padding(0, 1).
-		Render(body)
+	return m, nil
 }
 
-func (m model) renderBoardView() string {
-	cols := m.visibleCols()
-	n := len(cols)
-	// Leave (n-1) 1-char gutters between columns; each column's border adds +2 to Lipgloss Width/Height.
-	gutters := n - 1
-	outerColW := max(14, (m.width-gutters)/n)
-	innerColW := max(12, outerColW-2)
-	outerLaneH := max(8, m.height-2)
-	if m.addingTodo {
-		outerLaneH = max(6, m.height-5)
+func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	k := msg.String()
+	if k == "ctrl+c" {
+		return m, tea.Quit
 	}
-	innerLaneH := max(6, outerLaneH-2)
-
-	var renderedCols []string
-	for ci, cname := range cols {
-		list := m.cardsInCol(cname)
-		label := strings.ToUpper(cname)
-		if cname == "inbox" {
-			label = "INBOX (ON ME)"
-		} else if cname == "blocked" {
-			label = "BLOCKED (OTHERS)"
-		} else if cname == "active" {
-			label = fmt.Sprintf("ACTIVE (%d/%d)", len(list), wipCap)
-		} else {
-			label = fmt.Sprintf("%s (%d)", label, len(list))
-		}
-
-		headStyle := lipgloss.NewStyle().Bold(true).Foreground(colBrown).Padding(0, 1).MaxWidth(innerColW)
-		if ci == m.selCol {
-			headStyle = headStyle.Foreground(colGold).Underline(true)
-		}
-		var parts []string
-		parts = append(parts, headStyle.Render(label))
-		if len(list) == 0 {
-			parts = append(parts, lipgloss.NewStyle().Foreground(colMuted).Padding(1, 1).Render("(empty)"))
-		} else {
-			maxCards := max(1, (innerLaneH-2)/6)
-			for ri, c := range list {
-				if ri >= maxCards {
-					parts = append(parts, lipgloss.NewStyle().Foreground(colMuted).Padding(0, 1).Render(fmt.Sprintf("+%d more...", len(list)-ri)))
-					break
-				}
-				parts = append(parts, m.renderCard(c, innerColW, ci == m.selCol && ri == m.selRow))
+	if m.asking != "" {
+		switch k {
+		case "esc":
+			if m.asking == "filter" {
+				m.filter = ""
+				m.settleSessions(true)
 			}
+			m.asking = ""
+			return m, nil
+		case "enter":
+			return m.answer(strings.TrimSpace(m.input.Value()))
 		}
-
-		lane := lipgloss.NewStyle().
-			Background(colElev).
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(colBorder).
-			Width(innerColW).
-			Height(innerLaneH).
-			MaxHeight(outerLaneH).
-			Render(strings.Join(parts, "\n"))
-		if ci > 0 {
-			renderedCols = append(renderedCols, lipgloss.NewStyle().Background(colBg).Width(1).Height(outerLaneH).Render(" "))
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		if m.asking == "filter" {
+			m.filter = m.input.Value()
+			m.sess = 0
+			m.settleSessions(false)
 		}
-		renderedCols = append(renderedCols, lane)
+		return m, cmd
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, renderedCols...)
+	if m.view == viewPlaces {
+		switch k {
+		case "esc", "enter", "up", "down", "tab":
+		default:
+			var cmd tea.Cmd
+			m.input, cmd = m.input.Update(msg)
+			m.place = 0
+			return m, cmd
+		}
+	}
+	// Keys typed or repeated quickly can arrive together as one message.
+	if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 {
+		if msg.Paste {
+			return m, nil
+		}
+		var next tea.Model = m
+		var cmds []tea.Cmd
+		for _, r := range msg.Runes {
+			var cmd tea.Cmd
+			next, cmd = next.(model).key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			cmds = append(cmds, cmd)
+		}
+		return next, tea.Batch(cmds...)
+	}
+	return m.press(k)
 }
 
-func (m model) renderSessionsView() string {
-	if !m.sessionsReady {
-		return lipgloss.NewStyle().Foreground(colText).Padding(2, 2).Render("Loading Pi sessions...")
+// ask opens the input line.
+func (m model) ask(what, value string, it board.Item) (tea.Model, tea.Cmd) {
+	m.asking, m.target = what, it
+	m.input.SetValue(value)
+	m.input.CursorEnd()
+	return m, m.input.Focus()
+}
+
+func (m model) answer(text string) (tea.Model, tea.Cmd) {
+	what, it := m.asking, m.target
+	m.asking = ""
+	if what == "filter" {
+		return m, nil
 	}
-	buckets := m.sessionBuckets()
-	bucketLabels := map[string]string{
-		"today": "Today (<24h)",
-		"1-3d":  "1–3 Days",
-		"4-7d":  "4–7 Days",
-		"8-30d": "8–30 Days",
-		"1m+":   "1 Month+",
+	if text == "" && what != "blocked" {
+		return m, nil
 	}
-	byRepo := map[string]map[string][]SessionItem{}
-	var repos []string
-	for _, s := range m.sessions {
-		if _, ok := byRepo[s.Repo]; !ok {
-			byRepo[s.Repo] = map[string][]SessionItem{}
-			repos = append(repos, s.Repo)
+	switch what {
+	case "todo":
+		m.lastKey = "n"
+		return m, act("Added to Todo: "+text, func(bool) error {
+			_, err := board.Add(board.Card{Title: text}, false)
+			return err
+		})
+	case "rename":
+		return m, act("Renamed", func(bool) error { return board.SetTitle(it.ID, text) })
+	case "reply":
+		return m, act("Sent to "+it.Title, func(bool) error { return board.Reply(it, text) })
+	case "blocked":
+		return m, act("Moved to Blocked", func(bool) error { return board.MoveItem(it, "blocked", text, false) })
+	}
+	return m, nil
+}
+
+func (m model) press(k string) (tea.Model, tea.Cmd) {
+	retry := m.retry
+	m.retry, m.message, m.failed = nil, "", false
+	if retry != nil && k == m.confirmKey {
+		return m, retry
+	}
+	m.lastKey = k
+
+	switch m.view {
+	case viewHelp:
+		m.view = viewBoard
+		return m, nil
+	case viewPlaces:
+		return m.pressPlaces(k)
+	case viewSessions:
+		return m.pressSessions(k)
+	}
+	return m.pressBoard(k)
+}
+
+func (m model) pressBoard(k string) (tea.Model, tea.Cmd) {
+	n := len(m.columns())
+	switch k {
+	case "q":
+		return m, tea.Quit
+	case "esc":
+		if m.inboxOnly {
+			return m, tea.Quit
 		}
-		byRepo[s.Repo][s.Bucket] = append(byRepo[s.Repo][s.Bucket], s)
+		m.details = false
+		return m, nil
+	case "left", "h":
+		m.col--
+		m.settle(false)
+		return m, m.refreshTail()
+	case "right", "l":
+		m.col++
+		m.settle(false)
+		return m, m.refreshTail()
+	case "tab":
+		m.col = (m.col + 1) % n
+		m.settle(false)
+		return m, m.refreshTail()
+	case "up", "k":
+		m.row--
+		m.settle(false)
+		return m, m.refreshTail()
+	case "down", "j":
+		m.row++
+		m.settle(false)
+		return m, m.refreshTail()
+	case " ":
+		m.details = !m.details
+		return m, m.refreshTail()
+	case "?":
+		m.view = viewHelp
+		return m, nil
 	}
-	sort.Strings(repos)
-	if len(repos) == 0 {
-		return lipgloss.NewStyle().Foreground(colMuted).Padding(2, 2).Render("No Pi sessions found in last 30 days (press [O] to load 1m+).")
+	if !m.inboxOnly {
+		switch k {
+		case "m":
+			// Keep the same column selected; its number changes.
+			col := m.columns()[m.col]
+			m.more = !m.more
+			m.col = max(slices.Index(m.columns(), col), 0)
+			m.settle(true)
+			return m, nil
+		case "s":
+			m.view, m.loading = viewSessions, true
+			return m, loadSessions(m.sessionsDays)
+		case "n":
+			return m.ask("todo", "", board.Item{})
+		}
 	}
 
-	sel := m.selectedSession()
-	repoW := 14
-	gutters := len(buckets)
-	outerCellW := max(14, (m.width-repoW-gutters)/len(buckets))
-	innerCellW := max(12, outerCellW-2)
-
-	hdrCells := []string{lipgloss.NewStyle().Bold(true).Background(colTopbar).Foreground(colBrown).Width(repoW).Padding(0, 1).Render("REPO")}
-	for bi, b := range buckets {
-		st := lipgloss.NewStyle().Bold(true).Background(colTopbar).Foreground(colBrown).Width(outerCellW).Padding(0, 1)
-		if bi == m.sessCol {
-			st = st.Foreground(colGold).Underline(true)
+	if k == "X" {
+		stale := board.Stale(m.items)
+		if len(stale) == 0 {
+			m.say("No agent without a card finished over a day ago.", false)
+			return m, nil
 		}
-		hdrCells = append(hdrCells, " ", st.Render(bucketLabels[b]))
+		m.confirmKey = "X"
+		m.retry = act(fmt.Sprintf("Hid %d agents. They keep running; Sessions still lists them.", len(stale)), func(bool) error { return board.Dismiss(stale...) })
+		m.say(fmt.Sprintf("Hide %d agents without a card that finished over a day ago? Press X again.", len(stale)), true)
+		return m, nil
 	}
-	rows := []string{lipgloss.JoinHorizontal(lipgloss.Top, hdrCells...)}
 
-	maxRepos := max(1, (m.height-5)/5)
-	for ri, r := range repos {
-		if ri >= maxRepos {
-			rows = append(rows, lipgloss.NewStyle().Foreground(colMuted).Padding(0, 1).Render(fmt.Sprintf("+%d more repos...", len(repos)-ri)))
-			break
-		}
-		rLbl := r
-		if len(rLbl) > repoW-2 {
-			rLbl = rLbl[:repoW-3] + "…"
-		}
-		cells := []string{lipgloss.NewStyle().Bold(true).Background(colElev).Foreground(colBrown).Width(repoW).Padding(0, 1).Render(rLbl)}
-		for bi, b := range buckets {
-			items := byRepo[r][b]
-			var lines []string
-			for i, it := range items {
-				if i >= 3 {
-					lines = append(lines, lipgloss.NewStyle().Background(colCard).Foreground(colMuted).Render(fmt.Sprintf("+%d more", len(items)-i)))
-					break
-				}
-				t := it.Title
-				if len(t) > innerCellW-4 {
-					t = t[:innerCellW-5] + "…"
-				}
-				isSel := sel != nil && sel.ID == it.ID && bi == m.sessCol
-				if isSel {
-					lines = append(lines, lipgloss.NewStyle().Background(colSelected).Foreground(colStrong).Bold(true).Width(innerCellW-2).Render("▸ "+t))
-				} else {
-					lines = append(lines, lipgloss.NewStyle().Background(colCard).Foreground(colStrong).Width(innerCellW-2).Render("• "+t))
-				}
-			}
-			if len(lines) == 0 {
-				lines = append(lines, lipgloss.NewStyle().Background(colCard).Foreground(colMuted).Render("—"))
-			}
-			borderC := colBorder
-			if bi == m.sessCol {
-				borderC = colGold
-			}
-			cells = append(cells, " ", lipgloss.NewStyle().
-				Background(colCard).
-				Border(lipgloss.RoundedBorder()).
-				BorderForeground(borderC).
-				BorderBackground(colBg).
-				Width(innerCellW).
-				Padding(0, 1).
-				Render(strings.Join(lines, "\n")))
-		}
-		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cells...))
+	it, ok := m.selected()
+	if !ok {
+		return m, nil
 	}
-	return lipgloss.NewStyle().Height(max(6, m.height-2)).MaxHeight(max(6, m.height-2)).Render(strings.Join(rows, "\n"))
+	move := func(col, name string) tea.Cmd {
+		return act("Moved to "+name, func(force bool) error { return board.MoveItem(it, col, "", force) })
+	}
+	switch k {
+	case "enter":
+		if it.SessionID == "" {
+			m.view, m.starting, m.places, m.worktree = viewPlaces, it, nil, true
+			m.input.SetValue("")
+			return m, tea.Batch(m.input.Focus(), loadPlaces)
+		}
+		return m, func() tea.Msg {
+			text, err := board.Open(it)
+			return doneMsg{text: text, err: err, opened: true}
+		}
+	case "r":
+		switch {
+		case it.Pi == nil:
+			m.say("It is not running. Press Enter to open it.", true)
+		case it.State == "blocked":
+			m.say("It is asking a question. Press Enter to open it and answer.", true)
+		default:
+			return m.ask("reply", "", it)
+		}
+	case "x":
+		return m, act("Dismissed until it needs you again", func(bool) error { return board.Dismiss(it) })
+	case "z":
+		return m, act("Asleep. Enter brings it back.", func(force bool) error { return board.Sleep(it, force) })
+	case "a":
+		return m, move("active", "Active")
+	case "i":
+		return m, move("inbox", "Inbox")
+	case "t":
+		return m, move("todo", "Todo")
+	case "d":
+		return m, move("done", "Done")
+	case "b":
+		return m.ask("blocked", it.WaitingOn, it)
+	case "0", "1", "2", "3", "e", "D":
+		if it.Untracked {
+			m.say("It has no card yet. Press a to add it to Active.", true)
+			return m, nil
+		}
+		switch k {
+		case "e":
+			return m.ask("rename", it.Title, it)
+		case "D":
+			m.confirmKey = "D"
+			m.retry = act("Removed the card. Its session is kept.", func(bool) error { return board.Remove(it.ID) })
+			m.say("Remove this card? Press D again.", true)
+			return m, nil
+		}
+		return m, act("Priority P"+k, func(bool) error { return board.SetPriority(it.ID, "P"+k) })
+	}
+	return m, nil
+}
+
+func (m model) pressSessions(k string) (tea.Model, tea.Cmd) {
+	switch k {
+	case "q":
+		return m, tea.Quit
+	case "esc", "s":
+		if k == "esc" && m.filter != "" {
+			m.filter = ""
+			m.settleSessions(true)
+			return m, nil
+		}
+		m.view = viewBoard
+		return m, m.refreshTail()
+	case "/":
+		return m.ask("filter", m.filter, board.Item{})
+	case "up", "k":
+		m.sess--
+	case "down", "j":
+		m.sess++
+	case "pgup":
+		m.sess -= 10
+	case "pgdown":
+		m.sess += 10
+	case "left", "h", "right", "l", "tab":
+		repos := m.repos()
+		step := 1
+		if k == "left" || k == "h" {
+			step = len(repos) - 1
+		}
+		m.repo = repos[(slices.Index(repos, m.repo)+step)%len(repos)]
+		m.sess = 0
+	case "o":
+		m.sessionsDays = 30 - m.sessionsDays
+		m.loading = true
+		return m, loadSessions(m.sessionsDays)
+	case " ":
+		m.details = !m.details
+	case "enter", "a":
+		list := m.shownSessions()
+		if m.sess >= len(list) {
+			return m, nil
+		}
+		s := list[m.sess]
+		if k == "a" {
+			return m, act("Added to Active: "+s.Title, func(force bool) error {
+				_, err := board.TrackSession(s, "active", force)
+				return err
+			})
+		}
+		return m, func() tea.Msg {
+			text, _, err := board.OpenSession(s)
+			return doneMsg{text: text, err: err, opened: true}
+		}
+	}
+	m.settleSessions(false)
+	return m, m.refreshTail()
+}
+
+func (m model) pressPlaces(k string) (tea.Model, tea.Cmd) {
+	list := m.shownPlaces()
+	switch k {
+	case "esc":
+		m.view = viewBoard
+	case "up":
+		m.place = max(m.place-1, 0)
+	case "down":
+		m.place = min(m.place+1, max(len(list)-1, 0))
+	case "tab":
+		m.worktree = !m.worktree
+	case "enter":
+		if m.place >= len(list) {
+			return m, nil
+		}
+		p, card := list[m.place], m.starting
+		m.view = viewBoard
+		o := board.StartOptions{Dir: p.dir, Worktree: m.worktree && p.repo}
+		m.say("Starting "+card.Title+"…", false)
+		return m, act("Started "+card.Title, func(force bool) error {
+			o := o
+			o.Force = force
+			_, err := board.Start(card.ID, o)
+			return err
+		})
+	}
+	return m, nil
 }
 
 func (m model) View() string {
-	var parts []string
-	parts = append(parts, m.renderHeader())
-
-	if m.addingTodo {
-		box := lipgloss.NewStyle().
-			Background(colCard).
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(colGold).
-			Padding(0, 1).
-			Render("New Todo: " + m.todoInput.View())
-		parts = append(parts, box)
-	}
-
-	if m.sessionsView {
-		parts = append(parts, m.renderSessionsView())
-	} else {
-		parts = append(parts, m.renderBoardView())
-	}
-
-	foot := " h/j/k/l · [Enter] Focus/Start · [z] Sleep · [i] Inbox · [b] Blocked · [d] Done · [q] Quit"
-	if m.sessionsView {
-		foot = " h/l column · j/k session · [Enter] Resume in Rex Window · [O] Toggle 1m+ · [S] ← Board · [q] Quit"
-	}
-	if m.status != "" {
-		foot = " " + m.status + "  | " + foot
-	}
-	parts = append(parts, lipgloss.NewStyle().Background(colElev).Foreground(colText).Width(m.width).MaxWidth(m.width).MaxHeight(1).Render(foot))
-
-	return lipgloss.NewStyle().Background(colBg).Foreground(colText).Width(m.width).Height(m.height).MaxHeight(m.height).Render(strings.Join(parts, "\n"))
+	rows, _ := m.draw()
+	return strings.Join(rows, "\n")
 }
 
 func main() {
-	inboxOnly := flag.Bool("inbox", false, "Render only the Inbox (On Me) column (for Rex floating layer)")
+	inbox := flag.Bool("inbox", false, "show only the inbox, and quit after opening something")
 	flag.Parse()
-
-	p := tea.NewProgram(initialModel(*inboxOnly), tea.WithAltScreen(), tea.WithMouseCellMotion())
-	if _, err := p.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "board-tui: %v\n", err)
+	if _, err := tea.NewProgram(newModel(*inbox), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "board-tui:", err)
 		os.Exit(1)
 	}
 }

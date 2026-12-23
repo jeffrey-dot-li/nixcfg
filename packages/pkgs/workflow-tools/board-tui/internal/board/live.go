@@ -1,0 +1,188 @@
+package board
+
+import (
+	"bufio"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+)
+
+//go:embed live.lua
+var liveLua string
+
+// LivePi is a Pi process in a Rex block.
+type LivePi struct {
+	Block      string    `json:"block_id"`
+	Window     string    `json:"window_id"`
+	Label      string    `json:"window_label"`
+	RexSession string    `json:"rex_session_id"`
+	State      string    `json:"state"`
+	Msg        string    `json:"msg"`
+	Since      time.Time `json:"since"`
+	PID        int       `json:"pid"`
+	Command    []string  `json:"command"`
+	Dir        string    `json:"cwd"`
+}
+
+// SessionID is the Pi session the process has open, or "" before its first message.
+func (l LivePi) SessionID() string {
+	for i, a := range l.Command {
+		if a == "--session" && i+1 < len(l.Command) {
+			return l.Command[i+1]
+		}
+	}
+	return ""
+}
+
+// Child is a child agent of a running Pi.
+type Child struct {
+	Name      string `json:"name"`
+	State     string `json:"state"`
+	SessionID string `json:"session_id"`
+	Window    string `json:"window_id,omitempty"`
+}
+
+// Live is a snapshot of what runs right now.
+type Live struct {
+	Pis      []LivePi
+	Open     map[string]string  // The Rex session of every open terminal block.
+	Children map[string][]Child // By parent session ID.
+	ChildIDs map[string]bool
+	Manager  string // The Board Manager's session ID.
+}
+
+func rex(timeout time.Duration, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "rex", args...).Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if msg := strings.TrimSpace(string(exit.Stderr)); msg != "" {
+			first, _, _ := strings.Cut(msg, "\n")
+			return nil, errors.New("rex: " + strings.TrimPrefix(first, "Error: "))
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("rex: %w", err)
+	}
+	return out, nil
+}
+
+// LoadLive reads the running Pis from Rex and their child agents from the
+// child-agents mailbox. On a Rex error the snapshot is still usable, but empty.
+func LoadLive() (Live, error) {
+	live := Live{Open: map[string]string{}, Manager: managerSessionID()}
+	live.Children, live.ChildIDs = loadChildren()
+	out, err := rex(5*time.Second, "do", "--autostart=false", "-e", liveLua)
+	if err != nil {
+		return live, err
+	}
+	// Rex prints an empty Lua table as {}, which is not a list.
+	var raw struct{ Blocks, Open json.RawMessage }
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return live, fmt.Errorf("rex: %w", err)
+	}
+	var open []struct {
+		Block      string `json:"block_id"`
+		RexSession string `json:"rex_session_id"`
+	}
+	if err := errors.Join(unmarshalList(raw.Blocks, &live.Pis), unmarshalList(raw.Open, &open)); err != nil {
+		return live, fmt.Errorf("rex: %w", err)
+	}
+	for _, b := range open {
+		live.Open[b.Block] = b.RexSession
+	}
+	return live, nil
+}
+
+func unmarshalList(raw json.RawMessage, into any) error {
+	if s := strings.TrimSpace(string(raw)); s == "" || s == "{}" {
+		return nil
+	}
+	return json.Unmarshal(raw, into)
+}
+
+func managerSessionID() string {
+	fh, err := os.Open(ManagerSession())
+	if err != nil {
+		return ""
+	}
+	defer fh.Close()
+	line, _ := bufio.NewReader(fh).ReadBytes('\n')
+	var x entry
+	_ = json.Unmarshal(line, &x)
+	return x.ID
+}
+
+func agentsRoot() string {
+	if d := os.Getenv("PI_AGENTS_DIR"); d != "" {
+		return d
+	}
+	return filepath.Join(stateHome(), "pi", "agents")
+}
+
+type childStatus struct {
+	Name      string `json:"name"`
+	State     string `json:"state"`
+	PID       int    `json:"pid"`
+	SessionID string `json:"sessionId"`
+	Final     bool   `json:"final"`
+}
+
+func childSessionIDs() map[string]bool {
+	_, ids := loadChildren()
+	return ids
+}
+
+// loadChildren reads the files the child-agents extension keeps as
+// <root>/<parent session>/<child>/{status,meta}.json.
+func loadChildren() (map[string][]Child, map[string]bool) {
+	running, ids := map[string][]Child{}, map[string]bool{}
+	files, _ := filepath.Glob(filepath.Join(agentsRoot(), "*", "*", "status.json"))
+	slices.Sort(files)
+	for _, file := range files {
+		var st childStatus
+		if raw, err := os.ReadFile(file); err != nil || json.Unmarshal(raw, &st) != nil {
+			continue
+		}
+		if st.SessionID != "" {
+			ids[st.SessionID] = true
+		}
+		if st.State == "stopped" || !pidAlive(st.PID) {
+			continue
+		}
+		var meta struct {
+			RexWindow string `json:"rexWindow"`
+		}
+		if raw, err := os.ReadFile(filepath.Join(filepath.Dir(file), "meta.json")); err == nil {
+			_ = json.Unmarshal(raw, &meta)
+		}
+		state := map[string]string{"busy": "working", "starting": "working"}[st.State]
+		if state == "" {
+			state = "idle"
+			if st.Final {
+				state = "done"
+			}
+		}
+		parent := filepath.Base(filepath.Dir(filepath.Dir(file)))
+		running[parent] = append(running[parent], Child{Name: st.Name, State: state, SessionID: st.SessionID, Window: meta.RexWindow})
+	}
+	return running, ids
+}
+
+func pidAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
+}

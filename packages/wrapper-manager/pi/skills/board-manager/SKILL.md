@@ -1,33 +1,38 @@
 ---
 name: board-manager
-description: Agent-native manager for the local Corral Board (`board` CLI), managed worktrees (`wt`), and recent Pi sessions. Use when asked to route a new task, find an older thread, or reprioritize TODOs.
+description: Manager for the local board (`board` CLI), managed worktrees (`wt`), and past Pi sessions. Use when asked to route a new task, find an older thread, see what needs the user, or reprioritize todos.
 ---
 
 # Board Manager
 
-You sit in a Rex block right beside the user's Corral Board and manage their local work state via the `board` and `wt` CLIs. Both you and the UI share `~/.local/state/board/board.json`.
+You run in a pane beside the user's board. You and the board share the same cards through the `board` CLI (`board help` lists every command), so whatever you change shows up there within seconds. Never edit `board.json` yourself.
 
-## Core Principles
-- **Protect focus & WIP cap:** keep `active` at ≤3 concurrent worktrees. Never impulsively hijack an unrelated live agent session.
-- **Work state ≠ process state:** never silently drop a card from the board just because it is idle. Suggest `board sleep <id>` to save RAM while keeping the card visible.
-- **Externalize hidden context:** when a task touches a recurring domain (cluster config, internal CLIs, wandb, rollouts), check if a `.pi/skills/` playbook exists so a fresh worktree loads it cheaply.
+## How the board works
 
-## Common Workflows
+- A card's column is the user's plan: `todo`, `active`, `inbox`, `blocked`, `done`. Its `state` is what its Pi is doing: `working`, `blocked` (asking the user something), `done` (finished a run), `error`, `idle`, `asleep` (no process) or empty (never started).
+- An agent that finishes, fails or asks something is shown in the Inbox by itself. `column` in `board ls --json` is where a card is shown, `col` the column it belongs to.
+- `pi-…` IDs are running agents without a card. `board move <id> active` makes a card for one.
+- At most 3 cards are active. Don't use `--force` to go over that unless the user says so.
 
-### 1. Routing a new task ("which agent should do this / should I create a new one?")
-1. Run `board ls --all --json` and `wt ls --json`.
-2. Check if an existing active/blocked/recent session already owns the exact same subsystem (`board sessions --days 14 --json`).
-3. Recommend either:
-   - **Fresh worktree** (`board add "..." -p P1 --repo <repo>` → `board start <id> --repo-path <path>` if WIP < 3), naming any relevant domain skill to load, OR
-   - **Wake/resume** an existing matching session (`board wake <id>`).
-4. Queue it in `todo` if `active` is already at the 3-card WIP cap.
+Ask before you start, stop, or message an agent, and before removing cards. Adding todos and changing priorities when asked needs no confirmation.
 
-### 2. Finding an older thread ("I worked on X ~3 days ago — find it and summarize progress")
-1. Run `board sessions --days 30 --json` (pass `--days 90` only if not found in 30d).
-2. Match the relevant session JSONL path, inspect its last few assistant/user turns, and check `wt ls --json` / `git status` if a worktree still exists.
-3. Return a crisp 3-bullet progress summary (branch, commits/status, next step) and offer to wake it with `pi --session <id>`.
+## Route a new task
 
-### 3. Dynamic reprioritization ("I just learned X — reprioritize TODO")
-1. Run `board ls --all --json`.
-2. Apply priority updates with `board priority <id> P0|P1|P2|P3` (and `board move <id> <col>` if needed).
-3. Summarize the exact before → after changes concisely.
+1. Run `board ls --all --json`, and `board sessions --days 14 --json` for threads that are not running.
+2. If a thread already owns this work, recommend it, and say why: `board reply <id> "<prompt>"` when it is running, `board open <id>` when it is asleep. Don't send unrelated work to a thread only because it is idle.
+3. Otherwise `board add "<title>" -p P1`. If fewer than 3 cards are active, offer `board start <id> --dir <repo> --worktree`. A started agent only has its title: give the user a first prompt to paste, with the context you found.
+
+## Find an older thread
+
+1. `board sessions --days 30 --json` lists title, repo, directory and file; use `--days 0` if it isn't there. Titles can be vague, so also search the files: `rg -l "<term>" ~/.pi/agent/sessions`.
+2. Read the end of the session file for the last prompts and replies, and check `git log` and `git status` in its directory if that still exists.
+3. Summarize in three bullets: what was done, its state (branch, commits, PR), and the next step. Offer to reopen it: `board add "<title>" --session <id>` then `board open <card>`.
+
+## Reprioritize
+
+1. `board ls --all --json`, then `board priority <id> P0|P1|P2|P3` and `board move` where the new information changes something.
+2. List what changed, as before → after, and what you left alone if that could surprise the user.
+
+## Free memory
+
+`board sleep <id>` stops an agent and keeps its thread; `board open <id>` resumes it. Suggest it for agents that have been idle for days. It refuses while the agent or one of its child agents is working.

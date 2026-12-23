@@ -36,94 +36,136 @@ rex.set("resume.trust.pi", { command = { "pi", "--session", rex.match.uuid } })
 dofile("@imagePaste@").setup()
 rex.bind("cmd+shift+v", "image_paste")
 
--- ============================================================================
--- Workflow Actions (Board + Manager, Pull-Only Inbox Layer, Sidecar, Nvim Split)
--- ============================================================================
+-- Board, inbox and companion panes. The programs are nixcfg's workflow-tools,
+-- by store path because the server's PATH may not have them.
+local shell = "com.superlogical.terminal.shell"
+local board = "@workflowTools@/bin/board"
+local board_tui = "@workflowTools@/bin/board-tui"
 
--- Open the 2-block native Rex "Board + Manager" window: compiled Go Bubbletea
--- Corral Board on left, named & persistent `board manager` Pi session on right.
+-- Rex calls return nil and a message on failure; without this an action that
+-- fails looks like a key that does nothing.
+local function check(result, err)
+  if err ~= nil then error(err, 0) end
+  return result
+end
+
+local function terminal(command, cwd, label)
+  return rex.layout.block{ flavor = shell, label = label, options = { command = command, cwd = cwd } }
+end
+
+local function focused(ctx)
+  if not ctx.block_id then error("no pane is focused", 0) end
+  return ctx.block_id
+end
+
+-- The directory of the program in a pane, or of its shell.
+local function cwd_of(block_id)
+  local block = check(rex.block(block_id))
+  local process = block:process{}
+  if process and process.foreground and process.foreground.cwd then return process.foreground.cwd end
+  local pwd = block:pwd{}
+  return pwd and pwd.pwd and pwd.pwd:gsub("^file://[^/]*", "") or nil
+end
+
+-- Finds an open board by its block's label: windows get renamed.
+local function board_window()
+  for _, window in ipairs(check(rex.session.view{}).windows or {}) do
+    for _, layer in ipairs(window.layers or {}) do
+      for _, block in ipairs(layer.blocks or {}) do
+        if block.label == "Board" then return window end
+      end
+    end
+  end
+end
+
 rex.action{
   name = "board_workspace",
-  title = "Open Board + Manager Window",
-  run = function(_ctx)
-    rex.session.new_window{
-      label = "Board + Manager",
+  title = "Open Board + Manager",
+  run = function()
+    local open = board_window()
+    if open then
+      check(rex.session.focus_window{ window_id = open.window_id })
+      return
+    end
+    check(rex.session.new_window{
+      window_label = "Board + Manager",
       layout = rex.layout.horizontal(0.68,
-        rex.layout.block{ flavor = "com.superlogical.terminal.shell", options = { command = { "board-tui" } } },
-        rex.layout.block{ flavor = "com.superlogical.terminal.shell", options = { command = { "board", "manager" } } }
-      ),
-    }
+        terminal({ board_tui }, nil, "Board"),
+        terminal({ board, "manager" }, nil, "Board Manager")),
+    })
   end,
 }
 
--- 2-second local Todo capture via native Rex input modal (zero context switch).
 rex.action{
   name = "quick_todo",
-  title = "Add Todo to Local Board",
-  run = function(_ctx)
-    local title = rex.ui.input{ prompt = "New Todo (saved to local board):" }
+  title = "Add Todo to Board",
+  run = function()
+    local title = rex.ui.input{ prompt = "New todo" }
     if not title or title == "" then return end
-    rex.exec{ "board", "add", title, "-p", "P1", "--col", "todo" }
+    local r = check(rex.exec{ board, "add", "--", title })
+    if not r.ok then error(r.stderr, 0) end
   end,
 }
 
--- Pull-only Inbox floating layer (session.new_layer) over any active window.
+-- The inbox floats over the current window; the same key closes it.
 rex.action{
   name = "toggle_inbox_layer",
-  title = "Open Pull-Only Inbox Layer",
-  run = function(_ctx)
-    rex.session.new_layer{
-      layout = rex.layout.block{
-        flavor = "com.superlogical.terminal.shell",
-        options = { command = { "board-tui", "--inbox" } },
-      },
-    }
+  title = "Show or Hide Inbox",
+  run = function()
+    local view = check(rex.session.view{})
+    for _, window in ipairs(view.windows or {}) do
+      for _, layer in ipairs(window.layers or {}) do
+        for _, block in ipairs(layer.kind ~= "tiled" and layer.blocks or {}) do
+          if block.label == "Inbox" then
+            check(rex.session.close_layer{ layer_id = layer.layer_id })
+            if window.window_id == view.active_window_id then return end
+          end
+        end
+      end
+    end
+    check(rex.session.new_layer{
+      bounds = { 0.55, 0.05, 0.42, 0.9 },
+      focus = true,
+      layout = terminal({ board_tui, "--inbox" }, nil, "Inbox"),
+    })
   end,
 }
 
--- Sidecar file picker beside the focused Pi block: picks a file via fzf/fd
--- and injects `@path ` directly into the originating block (no auto-Enter!).
+-- Pick a file next to an agent and type its @path into the prompt, without Enter.
 rex.action{
   name = "toggle_sidecar",
-  title = "Sidecar: Pick File & Inject @path into Agent",
+  title = "Pick File and Insert @path",
   run = function(ctx)
-    if not ctx.block_id then return end
-    local target_block = ctx.block_id
-    local ok, pwd_res = pcall(rex.block.call, "com.superlogical.terminal", "pwd", {})
-    local cwd = (ok and pwd_res and pwd_res.pwd) and pwd_res.pwd:gsub("^file://[^/]*", "") or "."
-    local script = string.format(
-      [[sel=$(fd --type f --hidden --exclude .git . %q 2>/dev/null | fzf --prompt="@inject > "); if [ -n "$sel" ]; then rex send -b %q "@${sel} "; fi]],
-      cwd, target_block
-    )
-    rex.session.new_split{
-      block_id = target_block,
-      direction = "right",
-      ratio = 0.25,
-      layout = rex.layout.block{
-        flavor = "com.superlogical.terminal.shell",
-        options = { cwd = cwd, command = { "sh", "-c", script } },
-      },
-    }
+    local target = focused(ctx)
+    local cwd = cwd_of(target)
+    check(rex.session.new_split{
+      anchor_id = target,
+      direction = "horizontal",
+      side = "after",
+      ratio = 0.7,
+      focus = true,
+      layout = terminal({
+        "sh", "-c",
+        [[file=$(fd --type f --hidden --exclude .git | fzf --prompt='@ ' --preview 'head -100 {}' --preview-window=down) && rex send -b "$1" -- "@$file "]],
+        "sh", target,
+      }, cwd),
+    })
   end,
 }
 
--- Inline Nvim split right beside the focused Pi block in the same Rex window.
 rex.action{
   name = "toggle_nvim_split",
-  title = "Open Nvim Split Beside Focused Block",
+  title = "Open Neovim Beside This Pane",
   run = function(ctx)
-    if not ctx.block_id then return end
-    local ok, pwd_res = pcall(rex.block.call, "com.superlogical.terminal", "pwd", {})
-    local cwd = (ok and pwd_res and pwd_res.pwd) and pwd_res.pwd:gsub("^file://[^/]*", "") or "."
-    rex.session.new_split{
-      block_id = ctx.block_id,
-      direction = "right",
-      ratio = 0.45,
-      layout = rex.layout.block{
-        flavor = "com.superlogical.terminal.shell",
-        options = { cwd = cwd, command = { "nvim" } },
-      },
-    }
+    local target = focused(ctx)
+    check(rex.session.new_split{
+      anchor_id = target,
+      direction = "horizontal",
+      side = "after",
+      ratio = 0.5,
+      focus = true,
+      layout = terminal({ "nvim" }, cwd_of(target)),
+    })
   end,
 }
 

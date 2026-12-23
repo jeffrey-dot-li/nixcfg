@@ -8,6 +8,7 @@
   fetchFromGitHub,
   runCommand,
   writeShellScript,
+  workflow-tools,
 }: let
   # Cmd+Shift+V pastes a clipboard image as a file path, uploading it first when
   # the pane is on another Rex server (pi then attaches the path). init.lua loads
@@ -66,7 +67,8 @@ in
   runCommand "rex-config" {meta.description = "Shared Rex config, plus link and reload commands";} ''
     mkdir -p $out/share/rex
     substitute ${./init.lua} $out/share/rex/init.lua \
-      --replace-fail @imagePaste@ ${imagePaste}/init.lua
+      --replace-fail @imagePaste@ ${imagePaste}/init.lua \
+      --replace-fail @workflowTools@ ${workflow-tools}
     install -Dm755 ${link} $out/bin/rex-config-link
     install -Dm755 ${reload} $out/bin/rex-config-reload
   ''
