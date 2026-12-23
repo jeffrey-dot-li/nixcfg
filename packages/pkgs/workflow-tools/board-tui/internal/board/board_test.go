@@ -253,6 +253,14 @@ func TestThreadsWithoutACard(t *testing.T) {
 	}
 }
 
+func TestASessionGivenByItsFile(t *testing.T) {
+	setup(t)
+	path := writeSession(t, "abc", "/w", 0)
+	if got := pi("b", path, Done, time.Now()).SessionID(); got != "abc" {
+		t.Errorf("SessionID = %q, want the one in the file", got)
+	}
+}
+
 func TestLinkingAOneOffKeepsIt(t *testing.T) {
 	setup(t)
 	if err := Mutate(func(f *File) error { f.OneOffs = []OneOff{{Thread: Thread{Session: "s"}}}; return nil }); err != nil {

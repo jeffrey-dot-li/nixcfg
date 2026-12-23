@@ -37,7 +37,13 @@ type LivePi struct {
 func (l LivePi) SessionID() string {
 	for i, a := range l.Command {
 		if a == "--session" && i+1 < len(l.Command) {
-			return l.Command[i+1]
+			// Pi names a session outside its usual place, such as the
+			// Librarian's, by its file.
+			if s := l.Command[i+1]; strings.HasSuffix(s, ".jsonl") {
+				return sessionIDIn(s)
+			} else {
+				return s
+			}
 		}
 	}
 	return ""
@@ -123,8 +129,11 @@ func unmarshalList(raw json.RawMessage, into any) error {
 	return json.Unmarshal(raw, into)
 }
 
-func librarianSessionID() string {
-	fh, err := os.Open(LibrarianSession())
+func librarianSessionID() string { return sessionIDIn(LibrarianSession()) }
+
+// sessionIDIn reads a session's ID from its file.
+func sessionIDIn(path string) string {
+	fh, err := os.Open(path)
 	if err != nil {
 		return ""
 	}
