@@ -271,6 +271,7 @@ end
 -- Shows a file at a line, in a window meant for files: not the tree, a
 -- terminal or one side of a diff (unless the file is already there).
 local function open_at(file, line)
+  if M.show_in_diff(repo().root .. "/" .. file, line) then return end
   local wins = { vim.api.nvim_get_current_win() }
   vim.list_extend(wins, vim.api.nvim_tabpage_list_wins(0))
   vim.list_extend(wins, vim.api.nvim_list_wins())
@@ -533,26 +534,137 @@ end
 -- 5. Views
 -- ============================================================================
 
-local function toggle_tree()
-  local source
+local function tree_source()
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    source = source or vim.b[vim.api.nvim_win_get_buf(win)].neo_tree_source
+    local source = vim.b[vim.api.nvim_win_get_buf(win)].neo_tree_source
+    if source then return source end
   end
-  if source == "git_status" then
+end
+
+local function toggle_tree()
+  if tree_source() == "git_status" then
     vim.cmd("Neotree filesystem left reveal")
   else
     vim.cmd("Neotree git_status left")
   end
 end
 
+-- Diffview with Neo-tree in place of its own file list. Diffview does all of
+-- the diffing; this only tells it which file was picked.
+local tree_view -- the Diffview opened that way
+local go_to -- a line to go to once the file is shown
+local alone -- a file without changes is shown, not a diff
+local update_files -- Diffview's refresh, which goes to a diff; put off while alone
+local stale -- it was put off
+
+local function this_view()
+  if not tree_view then return end
+  local ok, view = pcall(function() return require("diffview.lib").get_current_view() end)
+  return ok and view == tree_view and view or nil
+end
+
+-- Shows a file in the open diff: a changed one as a diff, and any other by
+-- itself. Returns false when no such diff is open in this tab.
+local show_in_diff
+function show_in_diff(name, line)
+  local view = this_view()
+  if not view then return false end
+  if stale then -- other files may have changed by now
+    stale, alone = false, false
+    update_files(view, vim.schedule_wrap(function() show_in_diff(name, line) end))
+    return true
+  end
+  local root = vim.uv.fs_realpath(view.adapter.ctx.toplevel) .. "/"
+  local real = vim.uv.fs_realpath(name) or name
+  local path = vim.startswith(real, root) and real:sub(#root + 1) or nil
+  for _, file in view.files:iter() do
+    if file.path == path then
+      go_to, alone = line, false
+      view:set_file(file, true)
+      return true
+    end
+  end
+  alone = true
+  -- Nothing to compare. Diffview brings its second window back for the next diff.
+  view:ensure_layout()
+  view.cur_layout:detach_files()
+  local main = view.cur_layout:get_main_win().id
+  for _, win in ipairs(view.cur_layout.windows) do
+    if win.id ~= main then pcall(vim.api.nvim_win_close, win.id, true) end
+  end
+  vim.api.nvim_set_current_win(main)
+  vim.cmd("diffoff")
+  vim.cmd.edit(vim.fn.fnameescape(name))
+  vim.wo.winhighlight = ""
+  vim.wo.foldenable = vim.go.foldenable
+  if line then vim.api.nvim_win_set_cursor(0, { math.max(1, math.min(line, vim.api.nvim_buf_line_count(0))), 0 }) end
+  vim.cmd("normal! zvzz")
+  return true
+end
+M.show_in_diff = show_in_diff
+
+local function open_diff()
+  local source = tree_source() or "git_status"
+  local file = rel_path(0)
+  vim.cmd("DiffviewOpen" .. (file and " --selected-file=" .. vim.fn.fnameescape(vim.api.nvim_buf_get_name(0)) or ""))
+  local view = require("diffview.lib").get_current_view()
+  if not view then return end -- it has said why
+  tree_view, alone, stale, update_files = view, false, false, view.update_files
+  view.update_files = function(self, ...)
+    if alone then
+      stale = true
+      return
+    end
+    return update_files(self, ...)
+  end
+
+  require("neo-tree.events").subscribe({
+    id = "nixcfg_diffview",
+    event = "file_open_requested",
+    handler = function(args)
+      local cmd = args.open_cmd or "edit"
+      if cmd ~= "edit" and cmd ~= "e" and cmd ~= "drop" then return end -- a split or a tab was asked for
+      if show_in_diff(args.path) then return { handled = true } end
+    end,
+  })
+  view.emitter:on("file_open_post", vim.schedule_wrap(function()
+    if this_view() ~= view then return end
+    vim.cmd("wincmd =") -- the tree keeps its width
+    if go_to and view.cur_layout:is_valid() then
+      local win = view.cur_layout:get_main_win().id
+      local last = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+      vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(go_to, last)), 0 })
+      vim.api.nvim_win_call(win, function() vim.cmd("normal! zvzz") end)
+    end
+    go_to = nil
+  end))
+  vim.schedule(function()
+    if this_view() ~= view then return end
+    view.panel:close()
+    vim.cmd("Neotree show left " .. source)
+    if view.cur_layout:is_valid() then vim.api.nvim_set_current_win(view.cur_layout:get_main_win().id) end
+    vim.schedule(function()
+      if this_view() == view then vim.cmd("wincmd =") end
+    end)
+  end)
+end
+
 local function toggle_diffview()
   local lib = require("diffview.lib")
   if lib.get_current_view() then
-    vim.cmd("DiffviewClose")
+    local source, tab = tree_source(), vim.api.nvim_get_current_tabpage()
+    -- A small window that a plugin opens meanwhile (cursor animation, hints)
+    -- makes this fail with E445 halfway. "!" only hides what has changes.
+    if not pcall(vim.cmd, "DiffviewClose") and vim.api.nvim_tabpage_is_valid(tab) and #vim.api.nvim_list_tabpages() > 1 then
+      vim.api.nvim_set_current_tabpage(tab)
+      vim.cmd("tabclose!")
+    end
+    if tree_view and source and tree_source() and tree_source() ~= source then vim.cmd("Neotree show left " .. source) end
+    tree_view = nil
   elseif lib.views[1] and vim.api.nvim_tabpage_is_valid(lib.views[1].tabpage or -1) then
     vim.api.nvim_set_current_tabpage(lib.views[1].tabpage)
   else
-    vim.cmd("DiffviewOpen")
+    open_diff()
   end
 end
 

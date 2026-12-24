@@ -32,6 +32,7 @@ end
 function M.open(path, line)
   vim.schedule(function()
     if vim.api.nvim_get_mode().mode ~= "n" then vim.cmd.stopinsert() end
+    if _G.ReviewMode and _G.ReviewMode.show_in_diff(path, line) then return end
     local target
     local wins = { vim.api.nvim_get_current_win() }
     vim.list_extend(wins, vim.api.nvim_tabpage_list_wins(0))

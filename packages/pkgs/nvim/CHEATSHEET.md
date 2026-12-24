@@ -129,7 +129,7 @@ are moved to a stash, which `review done` names.
 | Keys | Does |
 |---|---|
 | `Space R f` | Changed files ↔ full repo tree |
-| `Space R d` | Diffview: every changed file, side by side (again: close it). `Tab` / `Shift-Tab` go to the next / previous file |
+| `Space R d` | Side-by-side diff (Diffview) with your file tree: pick files there (again: close it). A file that did not change opens by itself. `Tab` / `Shift-Tab` go to the next / previous changed file |
 | `Space R c` | Comment on this line, or on the selected lines. Start with `nit:`, `question:`, `issue:` or `suggestion:` to give it a type. In a diff use the right-hand side |
 | `Space R l` / `Space n r` | List the comments / jump to the next one |
 | `Space R x` | Remove the comment on this line |
