@@ -58,7 +58,7 @@ tool output and acted as Tab. Use Ctrl-O / Ctrl-I in Neovim directly.)
 |---|---|---|
 | ⌥⇧⌘[ / ⌥⇧⌘] | Rex | Move tab backward / forward (replaces Rex's default ⌃⇧↑/↓) |
 | ⇧⌘R | Rex | Rename tab |
-| ⌥⌘← / ⌥⌘→ / ⌥⌘↑ / ⌥⌘↓ | Rex | Focus the pane that way (Rex's default), staying in full screen if the current one is |
+| ⌥⌘← / ⌥⌘→ / ⌥⌘↑ / ⌥⌘↓ | Rex | Focus the pane that way (Rex's default), staying in full screen if the current one is. Neovim's `Space p p`, clicked paths and opening a review do the same |
 | ⇧⌘V | Rex | Paste the clipboard image as a file path, uploading it to the pane's server first; pi attaches it ([rex-image-paste](https://github.com/pablasso/rex-image-paste)) |
 | ⇧⌘N | Rex | Add a todo to the board |
 | ⇧⌘O | Rex | Ask a one-off agent; its answer comes to the inbox |

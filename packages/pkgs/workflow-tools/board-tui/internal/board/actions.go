@@ -395,6 +395,67 @@ func inspect(rexSession, block string) (blockInfo, error) {
 	return info, err
 }
 
+// inFullScreen reports whether the window a block is in shows one of its panes
+// in full screen.
+func inFullScreen(rexSession, block string) bool {
+	out, err := rex(5*time.Second, "api", "call", "-s", rexSession, "session.view")
+	return err == nil && fullScreen(out, block)
+}
+
+func fullScreen(view []byte, block string) bool {
+	var v struct {
+		Windows []struct {
+			Zoomed string `json:"tiled_zoomed_block_id"`
+			Layers []struct {
+				Blocks []struct {
+					ID string `json:"block_id"`
+				} `json:"blocks"`
+			} `json:"layers"`
+		} `json:"windows"`
+	}
+	if json.Unmarshal(view, &v) != nil {
+		return false
+	}
+	for _, w := range v.Windows {
+		for _, l := range w.Layers {
+			for _, b := range l.Blocks {
+				if b.ID == block {
+					return w.Zoomed != ""
+				}
+			}
+		}
+	}
+	return false
+}
+
+// goTo focuses a block. Rex ends full screen when the focus leaves a pane, so
+// someone who was in full screen gets this one in full screen; the arrow keys do
+// the same (focus_keep_zoom in rex-config/init.lua).
+func goTo(rexSession, block string, full bool) error {
+	args := []string{"block", "focus", "-s", rexSession, block}
+	if full {
+		args = []string{"zoom", "-s", rexSession, "-b", block, "--on"} // Focuses it as well.
+	}
+	_, err := rex(5*time.Second, args...)
+	return err
+}
+
+// split opens a program in a new pane beside a block and goes there, like goTo.
+func split(rexSession, block string, args ...string) error {
+	full := inFullScreen(rexSession, block)
+	out, err := rex(5*time.Second, append([]string{"split", "-s", rexSession, "-b", block, "--json"}, args...)...)
+	if err != nil || !full {
+		return err
+	}
+	var made struct {
+		Blocks []string `json:"block_ids"`
+	}
+	if err := json.Unmarshal(out, &made); err != nil || len(made.Blocks) == 0 {
+		return nil // It is open, only not in full screen.
+	}
+	return goTo(rexSession, made.Blocks[0], true)
+}
+
 // show brings a block onto the user's screen. Focusing it only changes which
 // window the server considers active; the app keeps showing what it showed. So
 // also ask the app to go there: the one that owns the pane we run in, which is
@@ -404,7 +465,7 @@ func show(rexSession, block string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := rex(5*time.Second, "block", "focus", "-s", target.RexSession, block); err != nil {
+	if err := goTo(target.RexSession, block, inFullScreen(target.RexSession, block)); err != nil {
 		return err
 	}
 	args := []string{"do", "session.select", "session_id=" + target.RexSession, "window_id=" + target.Block.Window}

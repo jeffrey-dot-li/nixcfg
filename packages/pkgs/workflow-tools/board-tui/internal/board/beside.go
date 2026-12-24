@@ -94,16 +94,14 @@ func OpenBeside(block, path string, line int) error {
 		if out, err := exec.Command("nvim", "--server", NvimSocket(nvim), "--remote-expr", expr).CombinedOutput(); err != nil {
 			return fmt.Errorf("nvim: %s", oneLine(string(out), 200))
 		}
-		_, err = rex(5*time.Second, "block", "focus", "-s", at.RexSession, nvim)
-		return err
+		return goTo(at.RexSession, nvim, inFullScreen(at.RexSession, nvim))
 	}
 	bin, err := exec.LookPath("nvim")
 	if err != nil {
 		return err
 	}
-	_, err = rex(5*time.Second, "split", "-s", at.RexSession, "-b", block, "--ratio", "55", "--cwd", filepath.Dir(path), "--",
+	return split(at.RexSession, block, "--ratio", "55", "--cwd", filepath.Dir(path), "--",
 		bin, "--cmd", "let g:auto_session_enabled = v:false", fmt.Sprintf("+%d", line), path)
-	return err
 }
 
 // Paste puts text into a Pi's prompt without submitting it, and goes there.
@@ -112,8 +110,7 @@ func Paste(p LivePi, text string) error {
 	if _, err := rex(5*time.Second, "send", "-s", p.RexSession, "-b", p.Block, "--", text); err != nil {
 		return err
 	}
-	_, err := rex(5*time.Second, "block", "focus", "-s", p.RexSession, p.Block)
-	return err
+	return goTo(p.RexSession, p.Block, inFullScreen(p.RexSession, p.Block))
 }
 
 func samePath(a, b string) bool {

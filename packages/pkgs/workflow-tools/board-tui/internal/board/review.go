@@ -166,7 +166,7 @@ func OpenReview(v ThreadView, card string) (string, error) {
 			return "Went to the review of " + r.Name(), show(b.RexSession, id)
 		}
 	}
-	_, err = rex(5*time.Second, "split", "-s", at.RexSession, "-b", block, "--ratio", "60",
+	err = split(at.RexSession, block, "--ratio", "60",
 		"--cwd", r.Dir, "--label", reviewLabel, "--", sibling("review"), "ui")
 	return "Reviewing " + r.Name(), err
 }

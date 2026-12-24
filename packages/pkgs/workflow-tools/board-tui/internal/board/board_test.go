@@ -480,3 +480,20 @@ func TestSlug(t *testing.T) {
 		t.Errorf("slug without ASCII letters = %q", got)
 	}
 }
+
+func TestFullScreen(t *testing.T) {
+	view := func(zoomed string) []byte {
+		return []byte(`{"windows":[
+			{"tiled_zoomed_block_id":"x","layers":[{"blocks":[{"block_id":"x"}]}]},
+			{` + zoomed + `"layers":[{"blocks":[{"block_id":"a"},{"block_id":"b"}]}]}]}`)
+	}
+	if fullScreen(view(""), "a") {
+		t.Error("another window's full screen counts")
+	}
+	if !fullScreen(view(`"tiled_zoomed_block_id":"b",`), "a") {
+		t.Error("the pane beside it is in full screen")
+	}
+	if fullScreen([]byte("?"), "a") {
+		t.Error("no answer counts as full screen")
+	}
+}
