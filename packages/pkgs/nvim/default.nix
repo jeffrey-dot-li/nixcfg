@@ -604,6 +604,9 @@
         # window, and when that is the session's only window the restore fails
         # with "E444: Cannot close last window". auto-session's
         # close_filetypes_on_save already keeps the tree out of saved sessions.
+
+        # Space is the leader in the tree too; Enter opens and closes folders.
+        setupOpts.window.mappings."<space>" = "none";
       };
 
       statusline.lualine = {

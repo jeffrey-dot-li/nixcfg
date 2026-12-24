@@ -37,7 +37,7 @@ back to the files, `g?` lists the panel's keys, `,c` closes it.
 | Keys | Does |
 |---|---|
 | `Space v` | Toggle the sidebar |
-| `Enter` | Open the file |
+| `Enter` | Open the file, or open / close the folder (`Space` is the leader here too) |
 | `P` | Preview mode: the file under the cursor shows in a float as you move; `P` or `Esc` closes it |
 | `l` | Focus the preview to scroll it |
 | `s` / `S` / `t` | Open in a vertical split / horizontal split / new tab |
