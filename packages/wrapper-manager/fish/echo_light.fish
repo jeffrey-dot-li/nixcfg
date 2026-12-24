@@ -8,5 +8,5 @@ function echo_light
         return 1
     end
     
-    echo -s $argv[1] " " (set_color 999999) $argv[2] (set_color normal)
+    echo -s $argv[1] " " (set_color brblack) $argv[2] (set_color normal)
 end

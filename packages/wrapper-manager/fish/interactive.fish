@@ -17,7 +17,7 @@ abbr -a -g e eza
 
 
 # Bat
-alias bat="bat --theme=base16 --style=changes,header --plain"
+alias bat="bat --theme=ansi --style=changes,header --plain"
 
 # Abbreviations
 abbr -a -g p python
@@ -78,27 +78,28 @@ abbr -a -g gl "git logs" # Defined in git/gitconfig
 abbr -a -g gr "cd (git-root)"
 abbr -a -g gcm "git commit -m"
 
-set -gx fish_color_normal grey
+# Terminal colours by name, readable on a light background and a dark one.
+# white/grey (nearly the background) and the bright ones (too pale) are not
+# readable as text on Rex's light theme; white works as a background.
+set -gx fish_color_normal normal
 set -gx fish_color_command green
-set -gx fish_color_keyword brblue
+set -gx fish_color_keyword blue
 set -gx fish_color_quote yellow
-set -gx fish_color_redirection bryellow
-set -gx fish_color_end brred
+set -gx fish_color_redirection magenta
+set -gx fish_color_end red
 set -gx fish_color_error -o red
 set -gx fish_color_param cyan
-# set -gx fish_color_comment brblack
-# set -gx fish_color_selection --background=brblack
-# # set -gx fish_color_selection cyan
-# # set -gx fish_color_search_match cyan
-# set -gx fish_color_search_match --background=brblack
-# set -gx fish_color_operator green
-# set -gx fish_color_escape brblue
-# set -gx fish_color_autosuggestion brblack
-# set -gx fish_pager_color_progress brblack
-# set -gx fish_pager_color_prefix green
-# set -gx fish_pager_color_completion lightgrey
-# set -gx fish_pager_color_description brblack
-set -gx fish_color_autosuggestion lightgrey
+set -gx fish_color_operator cyan
+set -gx fish_color_escape cyan
+set -gx fish_color_comment brblack
+set -gx fish_color_autosuggestion brblack
+set -gx fish_color_user green
+set -gx fish_color_selection -r
+set -gx fish_color_search_match -r
+set -gx fish_pager_color_completion normal
+set -gx fish_pager_color_description brblack
+set -gx fish_pager_color_prefix -o -u
+set -gx fish_pager_color_progress -r
 
 # Configure FZF keybinds
 # https://github.com/PatrickF1/fzf.fish
