@@ -72,7 +72,7 @@ session, so after a restore reopen it with `Space v`.
 |---|---|
 | `K` | Type and docs of the symbol under the cursor (on a folded line: peek the fold) |
 | `Ctrl-k` (insert) | Signature help while typing a call |
-| `gd` / `gD` | Go to definition / declaration |
+| `gd` / `gD` | Go to definition / declaration (`Ctrl-]` is the same as `gd`). `Ctrl-t` or `Ctrl-o` goes back |
 | `gr` / `gi` | References / implementations |
 | `Space l g t` | Go to the type's definition |
 | `Space r` | Rename |

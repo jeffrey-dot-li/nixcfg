@@ -363,12 +363,26 @@
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
       # The Rust server needs cargo and rustc, and opening a Rust file fails without
-      # them. A project's own (devenv, rustup) come first; these are the fallback.
+      # them. A project's own (devenv, rustup) are used if they work there: rustup
+      # without a default toolchain has a cargo that only prints an error.
       luaConfigRC.rust_toolchain = ''
-        vim.env.PATH = vim.env.PATH .. ":${lib.makeBinPath [pkgs.cargo pkgs.rustc]}"
-        if not vim.env.RUST_SRC_PATH and vim.startswith(vim.fn.exepath("rustc"), "${pkgs.rustc}") then
-          vim.env.RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}"
-        end
+        vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
+          group = vim.api.nvim_create_augroup("nixcfg_rust_toolchain", { clear = true }),
+          pattern = "*.rs",
+          callback = function(args)
+            local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(args.buf))
+            local opts = { cwd = vim.fn.isdirectory(dir) == 1 and dir or nil, env = { RUSTUP_AUTO_INSTALL = "0" }, timeout = 5000 }
+            local function works(program)
+              local ok, process = pcall(vim.system, { program, "--version" }, opts)
+              return ok and process:wait().code == 0
+            end
+            if not (works("cargo") and works("rustc")) then
+              vim.env.PATH = "${lib.makeBinPath [pkgs.cargo pkgs.rustc]}:" .. vim.env.PATH
+              vim.env.RUST_SRC_PATH = vim.env.RUST_SRC_PATH or "${pkgs.rustPlatform.rustLibSrc}"
+            end
+            return true -- Once is enough.
+          end,
+        })
       '';
       # Clipboard: on a Mac outside SSH, leave vim.g.clipboard unset so Neovim
       # uses pbcopy/pbpaste. Elsewhere copy with OSC 52. Reading the clipboard
