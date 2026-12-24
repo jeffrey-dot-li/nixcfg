@@ -362,6 +362,14 @@
       luaConfigRC.beside = builtins.readFile ./beside.lua;
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
+      # The Rust server needs cargo and rustc, and opening a Rust file fails without
+      # them. A project's own (devenv, rustup) come first; these are the fallback.
+      luaConfigRC.rust_toolchain = ''
+        vim.env.PATH = vim.env.PATH .. ":${lib.makeBinPath [pkgs.cargo pkgs.rustc]}"
+        if not vim.env.RUST_SRC_PATH and vim.startswith(vim.fn.exepath("rustc"), "${pkgs.rustc}") then
+          vim.env.RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}"
+        end
+      '';
       # Clipboard: on a Mac outside SSH, leave vim.g.clipboard unset so Neovim
       # uses pbcopy/pbpaste. Elsewhere copy with OSC 52. Reading the clipboard
       # with OSC 52 makes Neovim wait for the terminal's reply, and terminals

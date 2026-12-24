@@ -8,6 +8,7 @@
   fetchFromGitHub,
   runCommand,
   writeShellScript,
+  jq,
   workflow-tools,
 }: let
   # Cmd+Shift+V pastes a clipboard image as a file path, uploading it first when
@@ -35,6 +36,37 @@
     done
     exit 0
   '';
+  # Opens an nvim-beside link from Pi (extensions/file-links.ts) on whichever of
+  # your Rex servers its pane is. On a Mac, ⌘-click hands them to an app that runs
+  # this (hosts/darwin/nvim-links.nix). Servers are asked at once: one may be off.
+  openBeside = writeShellScript "open-beside" ''
+    url=''${1:?usage: open-beside nvim-beside:///path?block=...}
+    for rex in \
+      "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" \
+      /run/current-system/sw/bin/rex "$HOME/.nix-profile/bin/rex" /usr/bin/rex; do
+      [ -x "$rex" ] && break
+    done
+    unset REX_BLOCK REX_SERVER
+    answers=$(mktemp -d); trap 'rm -rf "$answers"' EXIT
+    ask() { # a name for its answer, then how to reach the server
+      name=$1; shift
+      "$rex" --autostart=false --timeout 10s "$@" do ${./open-beside.lua} url="$url" >/dev/null 2>"$answers/$name" && : >"$answers/$name.ok"
+    }
+    ask 0 &
+    n=0
+    while IFS= read -r server; do
+      n=$((n + 1)); ask "$n" -S "$server" </dev/null &
+    done < <("$rex" --autostart=false hosts list --json 2>/dev/null | ${jq}/bin/jq -r '[.hosts[].host.endpoints[0]] | unique[]')
+    for _ in $(seq $((n + 1))); do
+      ls "$answers"/*.ok >/dev/null 2>&1 && exit 0
+      wait -n || true
+    done
+    # Say what went wrong where the pane is, rather than that others don't have it.
+    message=$(cat "$answers"/* | grep -v "no such pane" | head -1)
+    echo "''${message:-That Pi is no longer open.}" >&2
+    exit 1
+  '';
+
   link = writeShellScript "rex-config-link" ''
     set -eu
     dir="''${XDG_CONFIG_HOME:-$HOME/.config}/rex"
@@ -71,4 +103,5 @@ in
       --replace-fail @workflowTools@ ${workflow-tools}
     install -Dm755 ${link} $out/bin/rex-config-link
     install -Dm755 ${reload} $out/bin/rex-config-reload
+    install -Dm755 ${openBeside} $out/bin/open-beside
   ''

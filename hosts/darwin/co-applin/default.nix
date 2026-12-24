@@ -9,6 +9,7 @@ in {
   imports = [
     (import ../rex-config.nix user)
     (import ../file-handlers.nix user)
+    (import ../nvim-links.nix user)
   ];
   users.knownUsers = [user];
   networking.hostName = "co-applin";

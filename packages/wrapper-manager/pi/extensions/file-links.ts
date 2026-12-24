@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -9,6 +10,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  * stand-in for it (openBeside in ../default.nix) passes these to `beside open`.
  *
  * Only existing files become links, so nothing else that looks like a path does.
+ * A path may leave out its first directories (`core/src/table.rs`), if only one
+ * file of the repository ends in it. `:436` alone is a line of the file before it.
  */
 const PATH = String.raw`((?:~|\.{1,2})?/?[\w.@+-]+(?:/[\w.@+-]+)*)(?::(\d+)(?:[-:]\d+)*)?`;
 // In order: things to leave alone (links, addresses), inline code, bare paths.
@@ -17,17 +20,24 @@ const TOKEN = new RegExp(
 	"gi",
 );
 const WHOLE = new RegExp(`^${PATH}$`);
+const LINE = /^:(\d+)(?:[-:]:?\d+)*$/;
+const LOCAL_LINK = /^\[([^\]]*)\]\((?:file:\/\/)?([^)\s:#]+)(?::(\d+)(?:[-:]\d+)*|#L(\d+)(?:-L?\d+)?)?\)$/;
 
 const OPENER = "@openBeside@/bin"; // Filled in by ../default.nix.
 
-export function linkPaths(markdown: string, find: (path: string) => string | undefined): string {
+export function linkPaths(markdown: string, find: (path: string) => string | undefined, query = ""): string {
+	let last: string | undefined; // The file that a line number alone belongs to.
+	const address = (file: string, line?: string) => {
+		const path = encodeURI(file).replace(/[()#?]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+		return `nvim-beside://${path}${query}${line ? `#L${line}` : ""}`;
+	};
 	const link = (text: string, path: string, line?: string): string | undefined => {
 		// A plain word is only a path if it has a line or a directory.
 		if (!line && !path.includes("/")) return undefined;
 		const file = find(path);
 		if (!file) return undefined;
-		const url = encodeURI(file).replace(/[()#?]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
-		return `[${text}](nvim-beside://${url}${line ? `#L${line}` : ""})`;
+		last = file;
+		return `[${text}](${address(file, line)})`;
 	};
 	let fence = "";
 	return markdown
@@ -42,12 +52,22 @@ export function linkPaths(markdown: string, find: (path: string) => string | und
 				fence = mark;
 				return row;
 			}
+			if (!row.trim()) last = undefined;
 			return row.replace(TOKEN, (all, ticks?: string, code?: string, path?: string, line?: string) => {
 				if (ticks && code) {
+					const alone = last && LINE.exec(code.trim());
+					if (alone) return `[${all}](${address(last!, alone[1])})`;
 					const m = WHOLE.exec(code.trim());
 					return (m && link(all, m[1]!, m[2])) ?? all;
 				}
-				if (!path) return all;
+				if (!path) {
+					// A link the agent wrote itself: Pi would pass a local one to an app.
+					const own = LOCAL_LINK.exec(all);
+					const file = own && find(decodeURI(own[2]!));
+					if (!file) return all;
+					last = file;
+					return `[${own[1]}](${address(file, own[3] ?? own[4])})`;
+				}
 				// A full stop after a path ends the sentence.
 				const dots = line ? "" : (/\.+$/.exec(path)?.[0] ?? "");
 				const bare = path.slice(0, path.length - dots.length);
@@ -66,6 +86,35 @@ export default function fileLinks(pi: ExtensionAPI) {
 	if (path[0] !== OPENER) process.env.PATH = [OPENER, ...path.filter((dir) => dir !== OPENER)].join(delimiter);
 	let roots = [process.cwd()];
 	const cache = new Map<string, { at: number; file?: string }>();
+	let files = new Map<string, string[]>(); // The repository's files, by name.
+	let listing = false;
+
+	const listFiles = () => {
+		const root = roots.at(-1)!;
+		if (listing) return;
+		listing = true;
+		const args = ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+		execFile("git", args, { timeout: 20_000, maxBuffer: 1 << 28 }, (error, stdout) => {
+			listing = false;
+			if (error) return; // Not a repository: only full paths work.
+			const next = new Map<string, string[]>();
+			for (const file of stdout.split("\0")) {
+				const name = file.slice(file.lastIndexOf("/") + 1);
+				const same = next.get(name);
+				if (same) same.push(file);
+				else if (name) next.set(name, [file]);
+			}
+			files = next;
+			cache.clear();
+		});
+	};
+	const findByEnd = (path: string): string | undefined => {
+		if (/^[/~.]/.test(path)) return undefined;
+		const found = files.get(path.slice(path.lastIndexOf("/") + 1))?.filter((file) => file.endsWith(`/${path}`));
+		if (found?.length !== 1) return undefined;
+		const file = join(roots.at(-1)!, found[0]!);
+		return isFile(file) ? file : undefined;
+	};
 
 	const isFile = (path: string): boolean => {
 		try {
@@ -79,7 +128,7 @@ export default function fileLinks(pi: ExtensionAPI) {
 		const known = cache.get(path);
 		if (known && Date.now() - known.at < 10_000) return known.file;
 		const expanded = path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
-		const file = roots.map((root) => resolve(root, expanded)).find(isFile);
+		const file = roots.map((root) => resolve(root, expanded)).find(isFile) ?? findByEnd(expanded);
 		if (cache.size > 5000) cache.clear();
 		cache.set(path, { at: Date.now(), file });
 		return file;
@@ -97,7 +146,10 @@ export default function fileLinks(pi: ExtensionAPI) {
 			}
 		}
 		cache.clear();
+		files = new Map();
+		listFiles();
 	});
+	pi.on("agent_start", listFiles); // New files since.
 
-	pi.registerMarkdownTransformer((markdown) => linkPaths(markdown, find));
+	pi.registerMarkdownTransformer((markdown) => linkPaths(markdown, find, `?block=${process.env.REX_BLOCK}`));
 }

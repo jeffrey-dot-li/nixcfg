@@ -21,4 +21,16 @@ same("https://example.com/src/store.go:12");
 same("```go\nsrc/store.go:12\n```");
 same("x `a := src/store.go:12` y"); // Code that only contains a path.
 is("```\nsrc/store.go:1\n```\nsrc/store.go:2", "```\nsrc/store.go:1\n```\n[src/store.go:2](nvim-beside:///w/src/store.go#L2)");
+
+// A line alone belongs to the file before it, until the paragraph ends.
+is("`src/store.go:12` to `:20`, then `:30-31`", "[`src/store.go:12`](nvim-beside:///w/src/store.go#L12) to [`:20`](nvim-beside:///w/src/store.go#L20), then [`:30-31`](nvim-beside:///w/src/store.go#L30)");
+same("at `:20` first");
+is("src/store.go:1\n\n`:20`", "[src/store.go:1](nvim-beside:///w/src/store.go#L1)\n\n`:20`");
+// Links that the agent wrote.
+is("[the store](src/store.go)", "[the store](nvim-beside:///w/src/store.go)");
+is("[the store](src/store.go#L7-L9) [b](src/store.go:8)", "[the store](nvim-beside:///w/src/store.go#L7) [b](nvim-beside:///w/src/store.go#L8)");
+is("[main](file:///abs/x.go#L2)".replace("/abs/x.go", "main.go"), "[main](nvim-beside:///w/main.go#L2)");
+same("[gone](src/missing.go)");
+same("![picture](src/store.go)");
+assert.equal(linkPaths("src/store.go:3", find, "?block=block:1"), "[src/store.go:3](nvim-beside:///w/src/store.go?block=block:1#L3)");
 console.log("file-links: ok");
