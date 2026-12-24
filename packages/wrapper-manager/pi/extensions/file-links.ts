@@ -1,12 +1,12 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /**
  * Makes paths in messages, such as `src/store.go:120`, links that open in the
- * Neovim beside Pi. Pi opens a clicked link with `open`; the wrapper's stand-in
- * for it (openBeside in ../default.nix) passes these to `beside open`.
+ * Neovim beside Pi. Pi opens a clicked link with `open` or `xdg-open`; a
+ * stand-in for it (openBeside in ../default.nix) passes these to `beside open`.
  *
  * Only existing files become links, so nothing else that looks like a path does.
  */
@@ -17,6 +17,8 @@ const TOKEN = new RegExp(
 	"gi",
 );
 const WHOLE = new RegExp(`^${PATH}$`);
+
+const OPENER = "@openBeside@/bin"; // Filled in by ../default.nix.
 
 export function linkPaths(markdown: string, find: (path: string) => string | undefined): string {
 	const link = (text: string, path: string, line?: string): string | undefined => {
@@ -58,6 +60,10 @@ export function linkPaths(markdown: string, find: (path: string) => string | und
 
 export default function fileLinks(pi: ExtensionAPI) {
 	if (!process.env.REX_BLOCK) return;
+	// Without the stand-in the real one would pass these links to an app that
+	// does not know them, on the user's computer if this one is remote.
+	const path = (process.env.PATH ?? "").split(delimiter);
+	if (path[0] !== OPENER) process.env.PATH = [OPENER, ...path.filter((dir) => dir !== OPENER)].join(delimiter);
 	let roots = [process.cwd()];
 	const cache = new Map<string, { at: number; file?: string }>();
 

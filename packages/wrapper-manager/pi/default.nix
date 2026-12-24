@@ -227,6 +227,8 @@
     mkdir -p "$out"
     cp -R ${./skills} "$out/skills"
     cp -R ${./extensions} "$out/extensions"
+    chmod -R u+w "$out/extensions"
+    substituteInPlace "$out/extensions/file-links.ts" --replace-fail "@openBeside@" "${openBeside}"
     cp ${./AGENTS.md} "$out/AGENTS.md"
     cat > "$out/package.json" <<'JSON'
     {
@@ -723,7 +725,8 @@
 
   # Pi opens a clicked link with `open <address>` (xdg-open on Linux), found on
   # PATH. Take the file links that extensions/file-links.ts makes, and hand
-  # everything else to the real program.
+  # everything else to the real program. The extension puts it on PATH, so that a
+  # Pi that was started before these links existed gets it with /reload.
   openBeside = let
     script = name:
       pkgs.writeShellScriptBin name ''
