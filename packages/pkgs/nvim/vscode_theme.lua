@@ -164,6 +164,14 @@ local function apply()
   hl("DiffChange", { bg = "#f3eac8" })
   hl("DiffText", { bg = "#e8d58f" })
   hl("DiffDelete", { fg = "#dc322f", bg = "#f9dfd3" })
+  -- Changes shown inline (gitsigns), like VS Code: green for new, red for old.
+  hl("GitSignsAddLn", { bg = "#e6edcb" })
+  hl("GitSignsChangeLn", { bg = "#e6edcb" })
+  hl("GitSignsAddLnInline", { bg = "#cbdd9f" })
+  hl("GitSignsChangeLnInline", { bg = "#cbdd9f" })
+  hl("GitSignsDeleteLnInline", { bg = "#cbdd9f" })
+  hl("GitSignsDeleteVirtLn", { bg = "#f9dfd3" })
+  hl("GitSignsDeleteVirtLnInLine", { bg = "#f2bfae" })
 
   -- Bracket pairs (rainbow-delimiters), like editorBracketHighlight.
   local names = { "Red", "Yellow", "Blue", "Orange", "Green", "Violet", "Cyan" }

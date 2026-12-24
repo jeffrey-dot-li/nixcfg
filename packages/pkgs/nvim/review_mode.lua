@@ -649,6 +649,18 @@ local function open_diff()
   end)
 end
 
+-- The changes drawn in the files themselves, by gitsigns: changed lines are
+-- coloured, and removed ones shown between them.
+local inline = false
+
+local function set_inline(on)
+  inline = on
+  local gs = require("gitsigns")
+  gs.toggle_linehl(on)
+  gs.toggle_word_diff(on)
+  gs.toggle_deleted(on)
+end
+
 local function toggle_diffview()
   local lib = require("diffview.lib")
   if lib.get_current_view() then
@@ -664,8 +676,18 @@ local function toggle_diffview()
   elseif lib.views[1] and vim.api.nvim_tabpage_is_valid(lib.views[1].tabpage or -1) then
     vim.api.nvim_set_current_tabpage(lib.views[1].tabpage)
   else
+    if inline then set_inline(false) end -- it would colour Diffview's files as well
     open_diff()
   end
+end
+
+local function toggle_inline()
+  if not require("diffview.lib").get_current_view() then return set_inline(not inline) end
+  -- From Diffview: the same place, inline.
+  local file, line = rel_path(0), vim.fn.line(".")
+  toggle_diffview()
+  set_inline(true)
+  if file then open_at(file, line) end
 end
 
 -- The cursor animation opens floating windows, and one that appears while
@@ -881,6 +903,7 @@ end, { desc = "Open the review's changed files" })
 
 map("n", "<leader>Rf", toggle_tree, { desc = "Review: toggle changed files / full repo tree" })
 map("n", "<leader>Rd", toggle_diffview, { desc = "Review: open / close the side-by-side diff (Diffview)" })
+map("n", "<leader>RD", toggle_inline, { desc = "Review: show / hide the diff inline, in the files" })
 map("n", "<leader>Rc", function()
   local line = vim.fn.line(".")
   add_comment(line, line)
