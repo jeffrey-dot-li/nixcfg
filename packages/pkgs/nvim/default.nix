@@ -321,6 +321,7 @@
       luaConfigRC.reviewMode = builtins.readFile ./review_mode.lua;
       luaConfigRC.beside = builtins.readFile ./beside.lua;
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
+      luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
       # Clipboard: on a Mac outside SSH, leave vim.g.clipboard unset so Neovim
       # uses pbcopy/pbpaste. Elsewhere copy with OSC 52. Reading the clipboard
       # with OSC 52 makes Neovim wait for the terminal's reply, and terminals
