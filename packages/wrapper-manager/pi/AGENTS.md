@@ -91,6 +91,19 @@ out of this file.
 - For a task with its own skill (such as `pr-shepherd` or `monitor`), tell the
   child in its task to load that skill.
 
+## Ports and sign-ins on a remote machine
+
+- In a Rex terminal, never ask the user for an SSH tunnel or a VS Code port
+  forward. `rex open http://localhost:<port>` opens a page served here in the
+  browser of the user's computer and forwards the port. `rex forward ls` lists
+  the forwards.
+- A command that signs in through a browser (`kubectl`, `gcloud`, MCP servers)
+  opens it the same way, and Rex forwards the port it comes back to. Start it
+  with `task_start` and without a short timeout, since it must keep running
+  until the user is done, and tell them a sign-in page is waiting.
+- If no page opens, check that `echo $BROWSER` says `rex-open`, then run
+  `rex open -v '<the sign-in link>'` to see what it does.
+
 ## Browser automation (Playwright MCP)
 
 - To check or iterate on a web page, drive it yourself with the `playwright`

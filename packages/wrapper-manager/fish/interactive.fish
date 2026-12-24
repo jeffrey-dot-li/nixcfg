@@ -78,6 +78,14 @@ abbr -a -g gl "git logs" # Defined in git/gitconfig
 abbr -a -g gr "cd (git-root)"
 abbr -a -g gcm "git commit -m"
 
+# On a remote machine, open pages in the browser of the computer in front of you.
+# rex-open also forwards the local port that a sign-in comes back to. Rex should
+# set this itself, but not every version does; pi/extensions/rex-browser.ts does
+# the same for Pi.
+if set -q REX_BLOCK; and not set -q BROWSER; and test (uname) = Linux; and command -q rex-open
+    set -gx BROWSER rex-open
+end
+
 # Terminal colours by name, readable on a light background and a dark one.
 # white/grey (nearly the background) and the bright ones (too pale) are not
 # readable as text on Rex's light theme; white works as a background.

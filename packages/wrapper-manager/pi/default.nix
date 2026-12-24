@@ -248,6 +248,7 @@
           "./extensions/card.ts",
           "./extensions/review.ts",
           "./extensions/file-links.ts",
+          "./extensions/rex-browser.ts",
           "./extensions/undo-last-message.ts",
           "./extensions/clipboard-tools.ts",
           "./extensions/tool-timing.ts",
