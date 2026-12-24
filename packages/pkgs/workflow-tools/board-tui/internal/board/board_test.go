@@ -497,3 +497,51 @@ func TestFullScreen(t *testing.T) {
 		t.Error("no answer counts as full screen")
 	}
 }
+
+func TestWaitingAndFinished(t *testing.T) {
+	now := time.Now()
+	report := func(watched bool, waiting ...string) map[string]Report {
+		return map[string]Report{"s": {SettledAt: now, Watched: watched, Waiting: waiting}}
+	}
+	busy := map[string][]Child{"s": {{Name: "helper", State: Working}}}
+	idle := map[string][]Child{"s": {{Name: "helper", State: Idle}}}
+	for name, tc := range map[string]struct {
+		state    string
+		reports  map[string]Report
+		children map[string][]Child
+		acked    time.Time
+		col      string
+		shows    string
+		finished bool
+	}{
+		"finished unseen":        {Done, report(false), nil, time.Time{}, "inbox", Done, true},
+		"finished, idle helper":  {Done, report(false), idle, time.Time{}, "inbox", Done, true},
+		"replied while watched":  {Done, report(true), nil, time.Time{}, "active", Done, true},
+		"waits for a task":       {Done, report(false, "build"), nil, time.Time{}, "active", Waiting, false},
+		"waits for an agent":     {Done, report(false), busy, time.Time{}, "active", Waiting, false},
+		"dismissed":              {Done, report(false), nil, now.Add(time.Second), "active", Done, false},
+		"an older Pi":            {Done, nil, nil, time.Time{}, "active", Done, true},
+		"working beside a task":  {Working, report(false, "build"), nil, time.Time{}, "active", Working, false},
+		"asks while a task runs": {Asking, report(false, "build"), nil, time.Time{}, "inbox", Asking, false},
+	} {
+		f := &File{Cards: []Card{{ID: "c", Col: "active", AckedAt: tc.acked, Threads: []Thread{{Session: "s"}}}}}
+		it := Join(f, Live{Pis: []LivePi{pi("b", "s", tc.state, now)}, Reports: tc.reports, Children: tc.children}, noTitle).Items[0]
+		if it.Column != tc.col || it.Threads[0].State != tc.shows || it.Finished != tc.finished {
+			t.Errorf("%s: in %s as %s, finished %v", name, it.Column, it.Threads[0].State, it.Finished)
+		}
+	}
+
+	// Of several threads, a question comes before a review, and that before a result.
+	f := &File{
+		Cards:   []Card{{ID: "c", Col: "active", Threads: []Thread{{Session: "s"}, {Session: "r"}, {Session: "q"}}}},
+		Reviews: []Review{{Session: "r", Target: "feat"}},
+	}
+	live := Live{Pis: []LivePi{pi("b", "s", Done, now), pi("b2", "r", Idle, now), pi("b3", "q", Idle, now)}, Reports: report(false)}
+	if got := Join(f, live, noTitle).Items[0].Needs; got == nil || got.Session != "r" {
+		t.Errorf("a review and a result: %+v", got)
+	}
+	live.Pis[2].State = Asking
+	if got := Join(f, live, noTitle).Items[0].Needs; got == nil || got.Session != "q" {
+		t.Errorf("a question too: %+v", got)
+	}
+}

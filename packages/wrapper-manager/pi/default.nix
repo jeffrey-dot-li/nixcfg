@@ -244,6 +244,7 @@
           "./extensions/static-working-indicator.ts",
           "./extensions/session-info-status.ts",
           "./extensions/rex-window-label.ts",
+          "./extensions/thread-status.ts",
           "./extensions/library.ts",
           "./extensions/card.ts",
           "./extensions/review.ts",

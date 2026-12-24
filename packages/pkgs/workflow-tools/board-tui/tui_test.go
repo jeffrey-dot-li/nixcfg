@@ -276,3 +276,27 @@ func TestForcingNeedsTheSameKeyAgain(t *testing.T) {
 		t.Error("pressing the key again did not force the action")
 	}
 }
+
+// A review checks out a branch, so only v on a request opens one.
+func TestOnlyVOpensAReview(t *testing.T) {
+	open := func(review *board.Review, key string) string {
+		m := newModel(false)
+		m.loaded, m.width, m.height = true, 120, 40
+		it := item("rev", "inbox", board.Done, 1)
+		it.Threads[0].Review = review
+		it.Needs = &it.Threads[0]
+		m.board.Items = []board.Item{it}
+		m.settle(false)
+		return press(m, "tab", key).message
+	}
+	asked := &board.Review{Target: "feat"}
+	if got := open(asked, "enter"); strings.Contains(got, "review") {
+		t.Errorf("Enter on a request: %q", got)
+	}
+	if got := open(asked, "v"); !strings.Contains(got, "Opening the review of feat") {
+		t.Errorf("v on a request: %q", got)
+	}
+	if got := open(nil, "v"); !strings.Contains(got, "not asked for a review") {
+		t.Errorf("v without a request: %q", got)
+	}
+}

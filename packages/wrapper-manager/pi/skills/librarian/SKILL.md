@@ -10,7 +10,7 @@ You run in a pane beside the user's board. You and the board share the same card
 ## How the board works
 
 - A **card** is something the user wants to keep track of: a title, a column, a priority and a note. A **thread** is a Pi session. A card links to any number of threads and URLs; a thread can be on several cards. Many threads are long-lived areas of work and serve one card after another.
-- The board answers "what am I working on, and where did I leave it?". Cards stay where the user puts them. When a thread finishes, its card is only marked. When one asks something or fails, its card is shown in the Inbox: `column` in `board ls --json` is where a card is shown, `col` where it belongs.
+- The board answers "what am I working on, and where did I leave it?". Cards stay where the user puts them. A card is shown in the Inbox while a thread asks something, failed, asked for a code review (its agent calls `request_review`), or finished while the user was not looking. A thread that ended its turn but has background tasks or child agents running is `waiting`, not finished: `column` in `board ls --json` is where a card is shown, `col` where it belongs.
 - **One-offs** are threads started for a single question (`board ask`). They run in the background and their answer comes to the Inbox.
 - `board threads` lists running threads that are on no card. That is normal for standing helpers such as a PR manager; don't push to put everything on a card.
 

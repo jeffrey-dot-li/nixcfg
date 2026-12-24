@@ -282,3 +282,10 @@ Sources: *Two Kinds of Code Review* (2021), *Two Workflow Tips* (2024), *Vibe Co
    - **TUI pane inside Rex** (works on Rex 1.0.x *and* 1.1+ across Mac/VM/Coder/iOS, full mouse + keyboard, e.g., lightweight Bubbletea/Ratatui/Python Textual or small local binary packaged in `nixcfg`), OR
    - **Rex 1.1+ native Lua custom block** (`rex.block_type`, zero child process, depends on upgrading Rex to 1.1 preview), OR
    - **Lightweight local web UI** (or TUI first, web optional).
+
+## Waiting, finished and reviews (December 2026)
+
+- **Waiting is not finished.** A thread that ended its turn while its own background tasks or child agents run shows as `◷ waiting` and stays where it is. Services that never end run with `notifyOnCompletion: false`, so they don't count.
+- **Finished goes to the Inbox,** unless the user was looking at that pane when the run ended: otherwise every reply in a conversation would. It leaves when they reply or press `x`, not by being glanced at.
+- **A review only exists if the agent asked for it,** with the `request_review` tool, which names the branch. It checks that branch out, so Enter never opens one: Enter goes to the agent, and `v` opens the review.
+- `thread-status.ts` records what Pi's own status leaves out, in `~/.local/state/pi/threads/`. A Pi without it only marks its card, as before.

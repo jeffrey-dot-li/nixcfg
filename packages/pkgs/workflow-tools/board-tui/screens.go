@@ -24,6 +24,8 @@ func stateSpan(state string) span {
 	switch state {
 	case board.Working:
 		return span{"● working", colGreen, true}
+	case board.Waiting:
+		return span{"◷ waiting", colMuted, true}
 	case board.Asking:
 		return span{"? asks you", colOrange, true}
 	case board.Done:
@@ -36,7 +38,7 @@ func stateSpan(state string) span {
 	return span{"○ idle", colText, false}
 }
 
-var reviewSpan = span{"◆ to review", colAccent, true}
+var reviewSpan = span{"◆ code to review", colAccent, true}
 
 // summary says in one span how a card's threads are doing.
 func summary(it board.Item) span {
@@ -65,6 +67,8 @@ func summary(it board.Item) span {
 		return count(board.Working)
 	case it.Finished:
 		return count(board.Done)
+	case n[board.Waiting] > 0:
+		return count(board.Waiting)
 	case n[board.Asleep] == len(it.Threads):
 		return stateSpan(board.Asleep)
 	}
@@ -237,7 +241,7 @@ func (m model) boardHints() string {
 		return "n new todo · o one-off · s past threads · m more columns · ? help · q quit"
 	}
 	if it.Needs != nil && it.Needs.WantsReview() {
-		return "Enter review · c card · r reply · x withdraw the request · Space details · ? all keys"
+		return "Enter open the agent · v review the code · r reply · x withdraw the request · Space details · ? all keys"
 	}
 	if it.Kind != "card" {
 		hints := "Enter open · a put on a card · Space read it"
@@ -438,6 +442,9 @@ func drawCard(it board.Item, w int, selected bool) []string {
 			rows = append(rows, row(span{l, colAccent, false}))
 		}
 	}
+	if waiting := waitingFor(it); waiting != "" {
+		rows = append(rows, row(span{waiting, colMuted, false}))
+	}
 	if it.WaitingOn != "" {
 		rows = append(rows, row(span{"waiting on " + it.WaitingOn, colOrange, false}))
 	}
@@ -462,6 +469,23 @@ func drawCard(it board.Item, w int, selected bool) []string {
 		rows = append(rows, row(span{strings.Join(links, " · "), colBlue, false}))
 	}
 	return rows
+}
+
+// waitingFor says what a card's threads wait for by themselves.
+func waitingFor(it board.Item) string {
+	var names []string
+	for _, v := range it.Threads {
+		if v.State == board.Waiting && !v.Elsewhere {
+			names = append(names, v.WaitingFor...)
+		}
+	}
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return "◷ for " + names[0]
+	}
+	return fmt.Sprintf("◷ for %s +%d", names[0], len(names)-1)
 }
 
 // noteTail is the end of a note: the newest lines are the ones to come back to.
@@ -819,7 +843,7 @@ func drawHelp(w int) []string {
 		{"a i b t d", "move to Active, Inbox, Blocked, Todo or Done"},
 		{"0 1 2 3", "priority"},
 		{"x", "clear the mark, or put away a one-off"},
-		{"v", "open the review it asks for, beside its Pi (Enter does too, in the Inbox)"},
+		{"v", "open the code review its agent asked for, beside it"},
 		{"r", "reply to its thread from here"},
 		{"z", "sleep: stop the thread's Pi to free memory; Enter resumes it"},
 		{"Space", "show the last exchange"},
@@ -832,8 +856,9 @@ func drawHelp(w int) []string {
 		{"m", "show or hide Todo and Done"},
 		{"g", "go to the Librarian, or open it beside the board"},
 		{"", ""},
-		{"", "Cards stay where you put them. A finished thread only marks its card;"},
-		{"", "one that asks you something or failed shows its card in the Inbox."},
+		{"", "Cards stay where you put them, and show in the Inbox while a thread asks you"},
+		{"", "something, failed, asks for a code review, or finished while you were not"},
+		{"", "looking. One that waits for its own tasks or agents is not finished."},
 	} {
 		rows = append(rows, line(w, colBg, span{fmt.Sprintf("  %-10s ", l[0]), colAccent, true}, span{l[1], colText, false}))
 	}

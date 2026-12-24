@@ -336,7 +336,7 @@ func Sleep(it ThreadView, force bool) error {
 	if it.Pi == nil {
 		return errors.New("nothing is running")
 	}
-	busy := it.Pi.State == Working
+	busy := it.Pi.State == Working || len(it.WaitingFor) > 0
 	for _, ch := range it.Children {
 		busy = busy || ch.State == Working
 	}

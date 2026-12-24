@@ -70,6 +70,7 @@ type Live struct {
 	Pis       []LivePi
 	Open      map[string]OpenBlock // Every open terminal block.
 	Children  map[string][]Child   // By parent session ID.
+	Reports   map[string]Report    // By session ID.
 	ChildIDs  map[string]bool
 	Librarian string // Its session ID.
 	// LibrarianPi is where it runs, if it does.
@@ -98,6 +99,7 @@ func rex(timeout time.Duration, args ...string) ([]byte, error) {
 func LoadLive() (Live, error) {
 	live := Live{Open: map[string]OpenBlock{}, Librarian: librarianSessionID()}
 	live.Children, live.ChildIDs = loadChildren()
+	live.Reports = loadReports()
 	out, err := rex(5*time.Second, "do", "--autostart=false", "-e", liveLua)
 	if err != nil {
 		return live, err
@@ -153,6 +155,31 @@ func agentsRoot() string {
 		return d
 	}
 	return filepath.Join(stateHome(), "pi", "agents")
+}
+
+// Report is what a thread's Pi adds to its status, by the thread-status
+// extension. A Pi from before it has none.
+type Report struct {
+	PID int `json:"pid"`
+	// SettledAt is when its last run ended, unless one is going on.
+	SettledAt time.Time `json:"settledAt"`
+	// Watched says the user was looking at it then.
+	Watched bool `json:"watched"`
+	// Waiting are the background tasks that will wake it.
+	Waiting []string `json:"waiting"`
+}
+
+func loadReports() map[string]Report {
+	out := map[string]Report{}
+	files, _ := filepath.Glob(filepath.Join(stateHome(), "pi", "threads", "*.json"))
+	for _, file := range files {
+		var r Report
+		if raw, err := os.ReadFile(file); err != nil || json.Unmarshal(raw, &r) != nil || !pidAlive(r.PID) {
+			continue
+		}
+		out[strings.TrimSuffix(filepath.Base(file), ".json")] = r
+	}
+	return out
 }
 
 type childStatus struct {

@@ -761,9 +761,6 @@ func (m model) pressBoard(k string) (tea.Model, tea.Cmd) {
 		return m, act(text, func(bool) error { return board.Dismiss(it) })
 	}
 	v, one := m.selectedThread()
-	if it.Needs != nil && it.Needs.WantsReview() && k == "enter" {
-		k = "v" // That is what it is in the Inbox for.
-	}
 	if k == "enter" && it.Kind == "card" {
 		switch {
 		case len(it.Threads) == 0:

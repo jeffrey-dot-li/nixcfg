@@ -37,6 +37,9 @@ out of this file.
 
 ## Background tasks: launch, then yield
 
+- The board shows you as waiting, not finished, while a task with
+  `notifyOnCompletion` runs. Set it to false for services that never end, such
+  as a dev server or a port forward.
 - Run the actual service in the foreground inside `task_start`; do not use
   it merely to launch a detached daemon and exit. Give each service a clear
   name, retain its task ID, and use `task_logs`/`task_send`/`task_kill` to manage
@@ -50,7 +53,7 @@ out of this file.
   after finishing the work unless the user requested that they remain running.
   Reloads and session switches do not automatically stop background tasks;
   do not rely on switching sessions as cleanup.
-- Keep `notifyOnCompletion: true` when launching background tasks. Completion
+- Keep `notifyOnCompletion: true` for every background task that ends. Completion
   notifications return to the conversation and let you continue the work.
 - Do not follow `task_start` with `task_wait`. Do not use sleep commands,
   repeated `task_status`/`task_logs` calls, or other blocking waits as substitutes.
@@ -158,10 +161,10 @@ out of this file.
 
 ## The user's reviews
 
-- When commits are ready for the user to review, ask with
-  `board request-review [<branch>] --note "<what to look at first>"` (`--base`
-  if the work is on the main branch). It shows up in their Inbox and opens in
-  Neovim beside this session. Don't ask for one after every small change.
+- When commits are ready for the user to read as a diff, call `request_review`.
+  It shows up in their Inbox and opens in Neovim beside this session. Don't ask
+  for one after every small change, and don't use it for answers, surveys or
+  plans: put those in your reply and finish. The board shows that you are done.
 - While they read, they send questions one at a time, with a reference and the
   code. Answer what was asked, briefly and from the code, with paths as
   `path/to/file.go:120`: they can click those. Don't change code because of a

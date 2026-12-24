@@ -8,14 +8,15 @@ import (
 	"time"
 )
 
-// States of a thread. Pi reports the first five; the board adds the last.
+// States of a thread. Pi reports the first five; the board adds the others.
 const (
 	Working = "working"
 	Asking  = "blocked" // It waits for an answer.
 	Done    = "done"    // It finished a run.
 	Failed  = "error"
 	Idle    = "idle"
-	Asleep  = "asleep" // It has no process.
+	Asleep  = "asleep"  // It has no process.
+	Waiting = "waiting" // It ended its turn until its own tasks or agents finish.
 )
 
 // ThreadView is a thread as shown: joined with what its Pi is doing.
@@ -28,6 +29,10 @@ type ThreadView struct {
 	Children []Child   `json:"children,omitempty"`
 	// Review is what the thread asks the user to review.
 	Review *Review `json:"review,omitempty"`
+	// WaitingFor names the tasks and agents it waits for.
+	WaitingFor []string `json:"waiting_for,omitempty"`
+	// Unseen says its last run ended while the user was not looking.
+	Unseen bool `json:"unseen,omitempty"`
 	// Elsewhere says the thread is working on another card than this one: its
 	// questions and results show there.
 	Elsewhere bool `json:"elsewhere,omitempty"`
@@ -68,6 +73,24 @@ func (v ThreadView) asks() bool { return needsAnswer(v.State) && !v.Elsewhere }
 
 func needsAnswer(state string) bool { return state == Asking || state == Failed }
 
+// settle tells a thread that only paused from one that finished.
+func (v *ThreadView) settle(live Live) {
+	if v.State != Done {
+		return
+	}
+	r, known := live.Reports[v.Session]
+	v.WaitingFor = r.Waiting
+	for _, ch := range v.Children {
+		if ch.State == Working {
+			v.WaitingFor = append(v.WaitingFor, ch.Name)
+		}
+	}
+	if len(v.WaitingFor) > 0 {
+		v.State = Waiting
+	}
+	v.Unseen = known && !r.SettledAt.IsZero() && !r.Watched
+}
+
 // Join puts the stored board and the live state together. title names a running
 // Pi by its session.
 func Join(f *File, live Live, title func(LivePi) string) Board {
@@ -80,6 +103,7 @@ func Join(f *File, live Live, title func(LivePi) string) Board {
 			if (id != "" && id == t.Session) || (id == "" && t.Block != "" && p.Block == t.Block) {
 				used[p.Block] = true
 				v.Pi, v.State, v.Since = p, p.State, p.Since
+				v.settle(live)
 				if needsAnswer(p.State) {
 					v.Msg = p.Msg // Otherwise it is only the session's name.
 				}
@@ -98,6 +122,7 @@ func Join(f *File, live Live, title func(LivePi) string) Board {
 	b := Board{OneOffs: map[string]bool{}}
 	for _, c := range f.Cards {
 		it := Item{Card: c, Kind: "card", Column: c.Col}
+		needs := 0
 		for _, t := range c.Threads {
 			v := view(t)
 			if v.Review != nil {
@@ -110,17 +135,23 @@ func Join(f *File, live Live, title func(LivePi) string) Board {
 			}
 			it.Threads = append(it.Threads, v)
 			fresh := !v.Elsewhere && v.Since.After(c.AckedAt)
+			rank := 0
 			if fresh && v.State == Done {
 				it.Finished = true
 			}
 			if v.Since.After(it.Since) {
 				it.Since = v.Since
 			}
-			if fresh && it.Needs == nil && v.asks() {
-				it.Needs, it.Column = &v, "inbox"
+			switch {
+			case fresh && v.asks():
+				rank = 3
+			case v.Review != nil && c.Col != "done":
+				rank = 2
+			case fresh && v.State == Done && v.Unseen && c.Col != "done":
+				rank = 1
 			}
-			if it.Needs == nil && v.Review != nil && c.Col != "done" {
-				it.Needs, it.Column = &v, "inbox"
+			if rank > needs { // Of several threads: a question before a review before a result.
+				needs, it.Needs, it.Column = rank, &v, "inbox"
 			}
 		}
 		b.Items = append(b.Items, it)
@@ -131,7 +162,7 @@ func Join(f *File, live Live, title func(LivePi) string) Board {
 			continue
 		}
 		v := view(o.Thread)
-		if v.Review == nil && (v.State == Working || v.State == Idle) {
+		if v.Review == nil && (v.State == Working || v.State == Waiting || v.State == Idle) {
 			b.Loose = append(b.Loose, v)
 			continue
 		}
