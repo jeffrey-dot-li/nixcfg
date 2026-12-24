@@ -91,7 +91,7 @@ func reach(v ThreadView, card string) (block, msg string, err error) {
 	if block != "" && card != "" {
 		err = errors.Join(err, Edit(card, func(f *File, c *Card) error {
 			v.Thread.Block = block
-			f.link(c, v.Thread)
+			f.link(c, v.Thread, true)
 			return nil
 		}))
 	}
@@ -154,7 +154,7 @@ func Start(id string, o StartOptions) (string, error) {
 		if c.Col == "todo" {
 			c.Col = "active"
 		}
-		f.link(c, t)
+		f.link(c, t, true)
 		return nil
 	})
 	return "Started " + c.Title + " in " + ShortDir(dir), errors.Join(err, showErr)

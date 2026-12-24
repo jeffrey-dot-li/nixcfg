@@ -14,6 +14,8 @@ import (
 // Review is a thread's request that the user reviews its work.
 type Review struct {
 	Session string `json:"session"`
+	// Card is the one the thread was working on when it asked.
+	Card string `json:"card,omitempty"`
 	// Dir is the repository's main checkout: that is where reviews happen, so a
 	// thread can go on working in its own worktree.
 	Dir    string    `json:"dir"`
@@ -80,6 +82,7 @@ func RequestReview(r Review, dir string) (Review, error) {
 	r.At = time.Now()
 	return r, Mutate(func(f *File) error {
 		f.Reviews = slices.DeleteFunc(f.Reviews, func(x Review) bool { return x.Session == r.Session })
+		r.Card = f.currentCard(r.Session)
 		f.Reviews = append(f.Reviews, r)
 		return nil
 	})

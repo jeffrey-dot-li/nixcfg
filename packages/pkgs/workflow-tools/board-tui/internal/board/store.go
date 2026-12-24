@@ -243,7 +243,7 @@ func Add(c Card) (Card, error) {
 		f.Cards = append(f.Cards, c)
 		added := &f.Cards[len(f.Cards)-1]
 		for _, t := range threads {
-			f.link(added, t)
+			f.link(added, t, false)
 		}
 		c = *added
 		return nil
@@ -251,8 +251,14 @@ func Add(c Card) (Card, error) {
 	return c, err
 }
 
-// link adds a thread to a card and makes that the thread's current card.
-func (f *File) link(c *Card, t Thread) {
+// link adds a thread to a card. That becomes the thread's current card if asked,
+// or if it has none: a card made on the side does not take over its questions.
+func (f *File) link(c *Card, t Thread, current bool) {
+	if was := f.currentCard(t.Session); current || was == "" {
+		f.setCurrent(t.Session, c.ID)
+	} else {
+		f.setCurrent(t.Session, was)
+	}
 	if i := slices.IndexFunc(c.Threads, func(x Thread) bool { return x.Session == t.Session }); i >= 0 {
 		if t.Block != "" {
 			c.Threads[i].Block = t.Block
@@ -263,7 +269,6 @@ func (f *File) link(c *Card, t Thread) {
 	if c.Repo == "" && t.Dir != "" {
 		c.Repo = RepoName(t.Dir)
 	}
-	f.setCurrent(t.Session, c.ID)
 	// A one-off that got a card is an ordinary thread from now on.
 	f.OneOffs = slices.DeleteFunc(f.OneOffs, func(o OneOff) bool { return o.Session == t.Session })
 }
@@ -271,6 +276,9 @@ func (f *File) link(c *Card, t Thread) {
 func (f *File) setCurrent(session, card string) {
 	if f.Current == nil {
 		f.Current = map[string]string{}
+	}
+	if r := f.review(session); r != nil && r.Card == "" {
+		r.Card = f.currentCard(session) // It was made before requests kept their card.
 	}
 	f.Current[session] = card
 }
@@ -293,12 +301,23 @@ func (f *File) currentCard(session string) string {
 	return first
 }
 
-// Link puts a thread on a card.
-func Link(card string, t Thread) error {
+// reviewCard is the card a thread's review request belongs to: the one it was
+// made for, whatever the thread is opened from later.
+func (f *File) reviewCard(r Review) string {
+	for _, c := range f.Cards {
+		if c.ID == r.Card && c.Col != "done" && slices.ContainsFunc(c.Threads, func(t Thread) bool { return t.Session == r.Session }) {
+			return c.ID
+		}
+	}
+	return f.currentCard(r.Session)
+}
+
+// Link puts a thread on a card. current makes it the card the thread works on.
+func Link(card string, t Thread, current bool) error {
 	if t.Session == "" {
 		return errors.New("no session to link")
 	}
-	return Edit(card, func(f *File, c *Card) error { f.link(c, t); return nil })
+	return Edit(card, func(f *File, c *Card) error { f.link(c, t, current); return nil })
 }
 
 // LinkURL puts a URL on a card.

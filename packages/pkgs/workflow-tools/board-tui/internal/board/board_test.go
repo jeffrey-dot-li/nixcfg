@@ -195,14 +195,23 @@ func TestAQuestionShowsOnTheCurrentCardOnly(t *testing.T) {
 		got := byID(Join(f, live, noTitle))
 		return got[first.ID].Column, got[second.ID].Column
 	}
-	if a, b := columns(); a != "active" || b != "inbox" {
-		t.Errorf("linked last to second: %s, %s", a, b)
+	if a, b := columns(); a != "inbox" || b != "active" {
+		t.Errorf("a card made on the side took over: %s, %s", a, b)
 	}
-	if err := Link(first.ID, th); err != nil {
+	if err := Link(second.ID, th, true); err != nil {
 		t.Fatal(err)
 	}
-	if a, b := columns(); a != "inbox" || b != "active" {
-		t.Errorf("linked again to first: %s, %s", a, b)
+	if a, b := columns(); a != "active" || b != "inbox" {
+		t.Errorf("switched to second: %s, %s", a, b)
+	}
+	if err := Link(first.ID, th, false); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := columns(); a != "active" || b != "inbox" {
+		t.Errorf("linking again switched the card: %s, %s", a, b)
+	}
+	if err := Link(first.ID, th, true); err != nil {
+		t.Fatal(err)
 	}
 	if err := Move(first.ID, "done", ""); err != nil {
 		t.Fatal(err)
@@ -288,6 +297,32 @@ func TestReviewRequests(t *testing.T) {
 	if it := show()[c.ID]; it.Column != "inbox" || it.Needs == nil || !it.Needs.WantsReview() {
 		t.Errorf("after the request: %+v", it)
 	}
+	// Working on another card later leaves the request where it was made, and a
+	// question then shows on the other card only.
+	side, _ := Add(Card{Title: "side", Col: "blocked", Threads: []Thread{{Session: "s"}}})
+	for _, current := range []bool{false, true} {
+		if err := Link(side.ID, Thread{Session: "s"}, current); err != nil {
+			t.Fatal(err)
+		}
+		all := show()
+		if it := all[side.ID]; it.Column != "blocked" || it.Threads[0].Review != nil {
+			t.Errorf("current=%v: the request shows on the side card: %+v", current, it)
+		}
+		if it := all[c.ID]; it.Column != "inbox" || it.Needs == nil || !it.Needs.WantsReview() {
+			t.Errorf("current=%v: the request left its card: %+v", current, it)
+		}
+	}
+	f, _ := Load()
+	b := Join(f, Live{Pis: []LivePi{pi("b", "s", Asking, time.Now().Add(time.Hour))}}, noTitle)
+	if all := byID(b); all[side.ID].Column != "inbox" || all[side.ID].Needs.WantsReview() || !all[c.ID].Needs.WantsReview() {
+		t.Errorf("a question on one card and a request on the other: %+v", all)
+	}
+	if v, err := b.FindThread("s"); err != nil || v.Review == nil {
+		t.Errorf("the thread by its ID has no request: %+v, %v", v, err)
+	}
+	if err := Remove(side.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := RequestReview(Review{Session: "other"}, repo); err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +375,7 @@ func TestLinkingAOneOffKeepsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, _ := Add(Card{Title: "x"})
-	if err := Link(c.ID, Thread{Session: "s"}); err != nil {
+	if err := Link(c.ID, Thread{Session: "s"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if f, _ := Load(); len(f.OneOffs) != 0 || len(f.Cards[0].Threads) != 1 {

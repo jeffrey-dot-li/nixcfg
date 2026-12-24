@@ -136,6 +136,13 @@ out of this file.
 - If the question needs discussion rather than a pick from a few options, ask
   it in plain text and end your turn instead of using the tool.
 
+## The user's board
+
+- When the user asks for a card about something from this conversation, put this
+  thread on it: `board add "<title>" --link "$PI_SESSION_ID" --note "<context>"`
+  (`-p P0`-`P3`; `--col blocked --waiting "<who>"` if it waits on others). Your
+  questions and review requests stay on the card you are working on.
+
 ## The user's reviews
 
 - When commits are ready for the user to review, ask with

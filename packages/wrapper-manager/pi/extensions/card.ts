@@ -36,7 +36,7 @@ export default function card(pi: ExtensionAPI) {
 
 	const add = async (title: string, ctx: ExtensionCommandContext) => {
 		// --dir lets the board link a session that has no messages yet.
-		await board(["add", "--col", "active", "--link", ctx.sessionManager.getSessionId(), "--dir", ctx.cwd, "--", title]);
+		await board(["add", "--current", "--col", "active", "--link", ctx.sessionManager.getSessionId(), "--dir", ctx.cwd, "--", title]);
 		ctx.ui.notify(`New card: ${title}`, "info");
 	};
 
@@ -61,7 +61,7 @@ export default function card(pi: ExtensionAPI) {
 					return;
 				}
 				const chosen = cards[labels.indexOf(choice)]!;
-				await board(["link", chosen.id, session, "--dir", ctx.cwd]);
+				await board(["link", "--current", chosen.id, session, "--dir", ctx.cwd]);
 				ctx.ui.notify(`Working on: ${chosen.title}`, "info");
 			} catch (error) {
 				ctx.ui.notify(`board: ${(error as Error).message}`, "error");

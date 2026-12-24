@@ -25,9 +25,12 @@ Cards:
   ls [--all] [--json]              list the board (--all adds todo and done)
   show <card> [--json]             a card with its note, threads and links
   add <title> [-p P1] [--col todo] [--note TEXT] [--link URL|SESSION]... [--dir DIR]
+                                   (a thread's questions and reviews stay on the
+                                   card it works on; --current makes it this one)
   note <card> [<text>] [--append TEXT]
                                    replace the note, or add a dated line to it
-  link <card> <url|thread>         put a URL or thread on a card
+  link <card> <url|thread> [--current]
+                                   put a URL or thread on a card
   unlink <card> <url|thread>
   move <card> <column> [--waiting WHO]
                                    todo, active, inbox, blocked or done
@@ -224,6 +227,7 @@ func run(cmd string, args []string) error {
 		fs.StringVar(&c.WaitingOn, "waiting", "", "")
 		fs.Var(&links, "link", "")
 		dir := fs.String("dir", "", "")
+		current := fs.Bool("current", false, "")
 		pos, err := parse(fs, args, "title")
 		if err != nil {
 			return err
@@ -250,6 +254,13 @@ func run(cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
+		for _, t := range c.Threads {
+			if *current {
+				if err := board.Link(c.ID, t, true); err != nil {
+					return err
+				}
+			}
+		}
 		if *asJSON {
 			return printJSON(c)
 		}
@@ -274,6 +285,7 @@ func run(cmd string, args []string) error {
 
 	case "link":
 		dir := fs.String("dir", "", "")
+		current := fs.Bool("current", false, "")
 		pos, err := parse(fs, args, "card", "url|thread")
 		if err != nil {
 			return err
@@ -289,7 +301,7 @@ func run(cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
-		return board.Link(pos[0], t)
+		return board.Link(pos[0], t, *current)
 
 	case "unlink":
 		pos, err := parse(fs, args, "card", "url|thread")

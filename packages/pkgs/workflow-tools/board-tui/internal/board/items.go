@@ -28,6 +28,9 @@ type ThreadView struct {
 	Children []Child   `json:"children,omitempty"`
 	// Review is what the thread asks the user to review.
 	Review *Review `json:"review,omitempty"`
+	// Elsewhere says the thread is working on another card than this one: its
+	// questions and results show there.
+	Elsewhere bool `json:"elsewhere,omitempty"`
 	// starting is the Rex session of the thread's block while Pi is not up in it.
 	starting string
 }
@@ -58,7 +61,10 @@ type Board struct {
 const loosePrefix = "pi-"
 
 // WantsReview reports whether what it needs is a review, rather than an answer.
-func (v ThreadView) WantsReview() bool { return v.Review != nil && !needsAnswer(v.State) }
+func (v ThreadView) WantsReview() bool { return v.Review != nil && !v.asks() }
+
+// asks reports whether it needs an answer on the card it is shown on.
+func (v ThreadView) asks() bool { return needsAnswer(v.State) && !v.Elsewhere }
 
 func needsAnswer(state string) bool { return state == Asking || state == Failed }
 
@@ -94,18 +100,26 @@ func Join(f *File, live Live, title func(LivePi) string) Board {
 		it := Item{Card: c, Kind: "card", Column: c.Col}
 		for _, t := range c.Threads {
 			v := view(t)
+			if v.Review != nil {
+				if on := f.reviewCard(*v.Review); on != "" && on != c.ID {
+					v.Review = nil
+				}
+			}
+			if on := f.currentCard(t.Session); on != "" && on != c.ID {
+				v.Elsewhere, v.Msg = true, ""
+			}
 			it.Threads = append(it.Threads, v)
-			fresh := v.Since.After(c.AckedAt)
+			fresh := !v.Elsewhere && v.Since.After(c.AckedAt)
 			if fresh && v.State == Done {
 				it.Finished = true
 			}
 			if v.Since.After(it.Since) {
 				it.Since = v.Since
 			}
-			if fresh && it.Needs == nil && needsAnswer(v.State) && f.currentCard(t.Session) == c.ID {
+			if fresh && it.Needs == nil && v.asks() {
 				it.Needs, it.Column = &v, "inbox"
 			}
-			if it.Needs == nil && v.Review != nil && f.currentCard(t.Session) == c.ID {
+			if it.Needs == nil && v.Review != nil && c.Col != "done" {
 				it.Needs, it.Column = &v, "inbox"
 			}
 		}
@@ -206,6 +220,10 @@ func (b Board) FindThread(id string) (ThreadView, error) {
 	found := map[string]ThreadView{}
 	add := func(v ThreadView) {
 		if id != "" && strings.HasPrefix(v.Session, id) {
+			// On several cards: the view that has its review, or its questions.
+			if was, ok := found[v.Session]; ok && (was.Review != nil || (v.Review == nil && v.Elsewhere)) {
+				return
+			}
 			found[v.Session] = v
 		}
 	}

@@ -908,7 +908,7 @@ func (m model) pressList(k string) (tea.Model, tea.Cmd) {
 		v, cards, i, title := m.thread, m.pickable(), m.line, strings.TrimSpace(m.input.Value())
 		m.view, m.line = viewBoard, 0
 		if i < len(cards) {
-			return m, act("Linked to "+cards[i].Title, func(bool) error { return board.Link(cards[i].ID, v.Thread) })
+			return m, act("Linked to "+cards[i].Title, func(bool) error { return board.Link(cards[i].ID, v.Thread, false) })
 		}
 		if title == "" {
 			title = v.Title
