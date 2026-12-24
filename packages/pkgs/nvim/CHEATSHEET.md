@@ -38,6 +38,7 @@ back to the files, `g?` lists the panel's keys, `,c` closes it.
 |---|---|
 | `Space v` | Toggle the sidebar |
 | `Enter` | Open the file, or open / close the folder (`Space` is the leader here too) |
+| `Enter` on an image | Shows it (`png`, `jpg`, `gif`, `webp`, `heic` …), also on a remote machine. Not in Neovim outside Rex, Ghostty or kitty |
 | `P` | Preview mode: the file under the cursor shows in a float as you move; `P` or `Esc` closes it |
 | `l` | Focus the preview to scroll it |
 | `s` / `S` / `t` | Open in a vertical split / horizontal split / new tab |
@@ -130,7 +131,7 @@ are moved to a stash, which `review done` names.
 | Keys | Does |
 |---|---|
 | `Space R f` | Changed files ↔ full repo tree |
-| `Space R d` | Side-by-side diff (Diffview) with your file tree: pick files there (again: close it). A file that did not change opens by itself. `Tab` / `Shift-Tab` go to the next / previous changed file |
+| `Space R d` | Side-by-side diff (Diffview) with your file tree: pick files there (again: close it). A file that did not change, or an image, opens by itself. `Tab` / `Shift-Tab` go to the next / previous changed file |
 | `Space R D` | Show the diff inline, in the files themselves: removed lines appear between the others (again: hide it). In Diffview it closes that and shows the same place inline |
 | `Space R c` | Comment on this line, or on the selected lines. Start with `nit:`, `question:`, `issue:` or `suggestion:` to give it a type. In a diff use the right-hand side |
 | `Space R l` / `Space n r` | List the comments / jump to the next one |

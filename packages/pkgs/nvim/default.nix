@@ -60,6 +60,44 @@
         vim.keymap.set("x", "<leader>fW", function() grug.with_visual_selection() end, { desc = "Search panel for the selection" })
       '';
     };
+    # Opens image files as images, drawn by the terminal. Everything else that
+    # snacks does stays off.
+    snacks-nvim = {
+      package = vip.snacks-nvim.overrideAttrs (old: {
+        # It hides an image when you leave it, and never shows it again; and its
+        # "loading" text stays on top of an image that had to be converted.
+        postPatch =
+          (old.postPatch or "")
+          + ''
+            substituteInPlace lua/snacks/image/placement.lua \
+              --replace-fail "  local state = self:state()
+              if vim.deep_equal(state, self._state) then" "  if self.hidden and self.opts.auto_resize and #self:wins() > 0 then self.hidden = false end
+              local state = self:state()
+              if vim.deep_equal(state, self._state) then" \
+              --replace-fail "        timer:stop()" "        timer:stop()
+                    pcall(vim.api.nvim_buf_del_extmark, self.buf, ns, 999999)" \
+              --replace-fail "ns, 0, 0, {
+                    virt_text = {" "ns, 0, 0, {
+                    id = 999999,
+                    virt_text = {"
+          '';
+      });
+      setup = ''
+        -- Rex draws images the way Ghostty does, but snacks does not know its name.
+        -- "ssh": send the image itself, as the app may be on another computer.
+        if vim.env.TERM_PROGRAM == "rex" then
+          vim.env.SNACKS_GHOSTTY = vim.env.SNACKS_GHOSTTY or "true"
+          vim.env.SNACKS_SSH = vim.env.SNACKS_SSH or "true"
+        end
+        require("snacks").setup({
+          image = {
+            enabled = true,
+            formats = { "png", "jpg", "jpeg", "gif", "bmp", "webp", "tiff", "heic", "avif", "icns" },
+            doc = { enabled = false }, -- images inside Markdown would move the lines of a diff
+          },
+        })
+      '';
+    };
     # Animated cursor: a short trail when the cursor jumps (works in any
     # terminal, including Rex and over SSH). :SmearCursorToggle turns it off,
     # e.g. on a laggy connection.
@@ -317,6 +355,8 @@
 
   nvfConfig = {
     config.vim = {
+      extraPackages = [pkgs.imagemagick]; # converts the image formats that terminals don't take
+
       luaConfigRC.custom = customRC;
       luaConfigRC.reviewMode = builtins.readFile ./review_mode.lua;
       luaConfigRC.beside = builtins.readFile ./beside.lua;

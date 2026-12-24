@@ -563,8 +563,14 @@ local function this_view()
   return ok and view == tree_view and view or nil
 end
 
--- Shows a file in the open diff: a changed one as a diff, and any other by
--- itself. Returns false when no such diff is open in this tab.
+-- Diffview leaves both sides empty for these.
+local function is_image(path)
+  local ok, snacks = pcall(require, "snacks")
+  return ok and snacks.image.supports_file(path)
+end
+
+-- Shows a file in the open diff: a changed one as a diff, and any other, or an
+-- image, by itself. Returns false when no such diff is open in this tab.
 local show_in_diff
 function show_in_diff(name, line)
   local view = this_view()
@@ -578,7 +584,7 @@ function show_in_diff(name, line)
   local real = vim.uv.fs_realpath(name) or name
   local path = vim.startswith(real, root) and real:sub(#root + 1) or nil
   for _, file in view.files:iter() do
-    if file.path == path then
+    if file.path == path and not is_image(path) then
       go_to, alone = line, false
       view:set_file(file, true)
       return true
