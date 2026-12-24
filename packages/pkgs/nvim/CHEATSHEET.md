@@ -56,6 +56,7 @@ session, so after a restore reopen it with `Space v`.
 |---|---|
 | `Ctrl-w h/j/k/l` | Focus left / down / up / right (`Ctrl-w w` cycles) |
 | `Ctrl-w v` / `Ctrl-w s` | Split vertically / horizontally (`:vsp` / `:sp`) |
+| `Ctrl-w =` | Make the splits equal (also happens by itself when the terminal changes size). Drag a border, or `Ctrl-w <` / `>` / `-` / `+`, to resize |
 | `Ctrl-w q` / `Ctrl-w o` | Close this split / keep only this one |
 | `Space b n` / `Space b p` | Next / previous open file (also `]b` / `[b`) |
 | `Space b c` | Pick a file from the tab bar |

@@ -189,6 +189,29 @@ rex.action{
   end,
 }
 
+-- Move between panes and stay in full screen. Rex ends a zoom when focus leaves
+-- the pane, so zoom the next one. Without a zoom this is Rex's own action.
+for _, direction in ipairs({ "left", "right", "up", "down" }) do
+  local name = "focus_keep_zoom_" .. direction
+  rex.action{
+    name = name,
+    title = "Focus Pane " .. direction:gsub("^%l", string.upper) .. ", Keeping Full Screen",
+    run = function(ctx)
+      local zoomed = false
+      for _, window in ipairs(check(rex.session.view{}).windows or {}) do
+        if window.zoomed_block_id and window.zoomed_block_id == ctx.block_id then zoomed = true end
+      end
+      if zoomed or not ctx.client_id then
+        check(rex.session.focus_direction{ direction = direction })
+        if zoomed then check(rex.session.zoom_block{ zoom = true }) end
+      else
+        rex.client.queue("pane.focus." .. direction, {})
+      end
+    end,
+  }
+  rex.bind("cmd+alt+" .. direction, name)
+end
+
 rex.bind("cmd+shift+n", "quick_todo")
 rex.bind("cmd+shift+o", "ask_one_off")
 rex.bind("cmd+shift+i", "toggle_inbox_layer")
