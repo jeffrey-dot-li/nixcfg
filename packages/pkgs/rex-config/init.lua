@@ -37,7 +37,9 @@ dofile("@imagePaste@").setup()
 rex.bind("cmd+shift+v", "image_paste")
 
 -- Board, inbox and companion panes. The programs are nixcfg's workflow-tools,
--- by store path because the server's PATH may not have them.
+-- by store path because the server's PATH may not have them. The Mac app runs
+-- the actions of the Mac's config on every server's sessions (ctx.server is set
+-- for another one), and there these store paths don't exist: see `installed`.
 local shell = "com.superlogical.terminal.shell"
 local board = "@workflowTools@/bin/board"
 local board_tui = "@workflowTools@/bin/board-tui"
@@ -67,6 +69,58 @@ local function cwd_of(block_id)
   return pwd and pwd.pwd and pwd.pwd:gsub("^file://[^/]*", "") or nil
 end
 
+-- A command for another machine: the program its own nixcfg profile has.
+local function installed(name, ...)
+  return {
+    "sh", "-c",
+    [[name=$1; shift
+for dir in "$HOME/.nix-profile/bin" "/etc/profiles/per-user/$(id -un)/bin" /run/current-system/sw/bin; do
+  if [ -x "$dir/$name" ]; then exec "$dir/$name" "$@"; fi
+done
+echo "$name is not installed on $(uname -n). Install or update nixcfg there." >&2
+[ -t 2 ] && [ -z "$HIDDEN" ] && sleep 30
+exit 127]],
+    "sh", name, ...
+  }
+end
+
+local function board_program(ctx, ...)
+  return ctx.server and installed("board-tui", ...) or { board_tui, ... }
+end
+
+-- Runs `board` on the machine the action is for. rex.exec only runs on this
+-- one, so on another it runs in a terminal without a window.
+local function run_board(ctx, ...)
+  if not ctx.server then
+    local r = check(rex.exec{ board, ... })
+    if not r.ok then error(r.stderr, 0) end
+    return
+  end
+  local block_id = check(rex.call("session.new_block", {
+    session_id = ctx.session_id,
+    flavor = shell,
+    label = "board",
+    options = {
+      shell = "none",
+      command = { "sh", "-c", [[out=$(HIDDEN=1 "$@" 2>&1); echo "BOARD-EXIT $? $out"; sleep 60]], "sh", table.unpack(installed("board", ...)) },
+      size = { columns = 400, rows = 10 },
+    },
+  })).block_id
+  local ok, err = pcall(function()
+    local stop = os.time() + 20
+    while os.time() < stop do
+      local screen = check(rex.block(block_id)):format{ trim = true, unwrap = true }
+      local code, out = (screen and screen.content or ""):match("BOARD%-EXIT (%d+) ?(.*)")
+      if code == "0" then return end
+      if code then error(out ~= "" and out or "board failed", 0) end
+      check(rex.exec{ "sleep", "0.1" })
+    end
+    error("board did not answer on " .. ctx.server, 0)
+  end)
+  rex.call("block.close", { session_id = ctx.session_id, block_id = block_id })
+  if not ok then error(err, 0) end
+end
+
 -- Finds an open board in any session, by its block's label: windows get renamed.
 local function find_board()
   for _, session in ipairs(check(rex.call("session.list")).sessions or {}) do
@@ -76,7 +130,12 @@ local function find_board()
     for _, window in ipairs(view and view.windows or {}) do
       for _, layer in ipairs(window.layers or {}) do
         for _, block in ipairs(layer.blocks or {}) do
-          if block.label == "Board" then return session.session_id, window.window_id end
+          if block.label == "Board" then
+            local target = { session_id = session.session_id, block_id = block.block_id }
+            local process = rex.call("block.method", { session_id = target.session_id, block_id = target.block_id, method = "process", args = {} })
+            if not process or process.child then return session.session_id, window.window_id end
+            rex.call("block.close", target) -- It failed or ended, and only its last screen is left.
+          end
         end
       end
     end
@@ -90,7 +149,7 @@ rex.action{
     local session_id, window_id = find_board()
     if not window_id then
       -- The board gets the whole window; g in it opens the Librarian beside it.
-      local window = check(rex.session.new_window{ window_label = "Board", layout = terminal({ board_tui }, nil, "Board") })
+      local window = check(rex.session.new_window{ window_label = "Board", layout = terminal(board_program(ctx), nil, "Board") })
       session_id, window_id = ctx.session_id, window.window_id
     end
     -- The app does not follow the server's active window, so ask it to go there.
@@ -108,22 +167,22 @@ rex.action{
   name = "ask_one_off",
   title = "Ask a One-off Agent",
   run = function(ctx)
-    local cwd = ctx.block_id and cwd_of(ctx.block_id) or os.getenv("HOME")
-    local prompt = rex.ui.input{ prompt = "Ask in " .. cwd:gsub("^" .. os.getenv("HOME"), "~") }
+    local cwd = ctx.block_id and cwd_of(ctx.block_id) or (not ctx.server and os.getenv("HOME") or nil)
+    if not cwd then error("could not tell which directory this pane is in", 0) end
+    local where = cwd:gsub("^" .. os.getenv("HOME"), "~") .. (ctx.server and " on " .. ctx.server or "")
+    local prompt = rex.ui.input{ prompt = "Ask in " .. where }
     if not prompt or prompt == "" then return end
-    local r = check(rex.exec{ board, "ask", "--dir", cwd, "--", prompt })
-    if not r.ok then error(r.stderr, 0) end
+    run_board(ctx, "ask", "--dir", cwd, "--", prompt)
   end,
 }
 
 rex.action{
   name = "quick_todo",
   title = "Add Todo to Board",
-  run = function()
-    local title = rex.ui.input{ prompt = "New todo" }
+  run = function(ctx)
+    local title = rex.ui.input{ prompt = "New todo" .. (ctx.server and " on " .. ctx.server or "") }
     if not title or title == "" then return end
-    local r = check(rex.exec{ board, "add", "--", title })
-    if not r.ok then error(r.stderr, 0) end
+    run_board(ctx, "add", "--", title)
   end,
 }
 
@@ -131,7 +190,7 @@ rex.action{
 rex.action{
   name = "toggle_inbox_layer",
   title = "Show or Hide Inbox",
-  run = function()
+  run = function(ctx)
     local view = check(rex.session.view{})
     for _, window in ipairs(view.windows or {}) do
       for _, layer in ipairs(window.layers or {}) do
@@ -146,7 +205,7 @@ rex.action{
     check(rex.session.new_layer{
       bounds = { 0.55, 0.05, 0.42, 0.9 },
       focus = true,
-      layout = terminal({ board_tui, "--inbox" }, nil, "Inbox"),
+      layout = terminal(board_program(ctx, "--inbox"), nil, "Inbox"),
     })
   end,
 }
