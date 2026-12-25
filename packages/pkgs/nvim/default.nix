@@ -365,6 +365,7 @@
       luaConfigRC.beside = builtins.readFile ./beside.lua;
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
+      luaConfigRC.cheatsheet = builtins.replaceStrings ["@cheatsheet@"] ["${pkgs.writeTextDir "CHEATSHEET.md" (builtins.readFile ./CHEATSHEET.md)}/CHEATSHEET.md"] (builtins.readFile ./cheatsheet.lua);
       # nvf allows 500 ms, which Prettier nearly needs for a long file on a VM.
       # Saving waits only as long as formatting takes.
       formatter.conform-nvim.setupOpts.format_on_save = lib.mkForce (lib.generators.mkLuaInline ''
@@ -848,7 +849,6 @@
       };
       binds = {
         whichKey.enable = true;
-        cheatsheet.enable = true;
       };
     };
   };

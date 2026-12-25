@@ -2,8 +2,10 @@
 
 Keys for the `nvim` package built here (`default.nix`). Leader is **Space**.
 Press Space and pause: which-key lists everything that follows.
-`:Telescope
-keymaps` searches every binding by name.
+`:Telescope keymaps` searches every binding by name.
+
+`:cheatsheet` opens this page inside Neovim, and `:cheatsheet lazygit` goes to
+that section (`Tab` completes the names). `:q` closes it.
 
 ## Files and search (VS Code ⌘P / ⌘⇧F)
 
