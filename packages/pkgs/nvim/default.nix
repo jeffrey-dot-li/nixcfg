@@ -52,7 +52,7 @@
           infoview = {
             autoopen = function() -- A side-by-side diff has no room for it; ",i" opens it.
               local diffview = package.loaded["diffview.lib"]
-              return not vim.wo.diff and not (diffview and diffview.get_current_view())
+              return vim.fn.executable("lake") == 1 and not vim.wo.diff and not (diffview and diffview.get_current_view())
             end,
           },
           lsp = { enable = vim.fn.executable("lake") == 1 },
@@ -384,6 +384,7 @@
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
       options.wrap = false; # Space t w wraps a file's long lines.
       luaConfigRC.palette = builtins.readFile ./palette.lua;
+      luaConfigRC.lean_colours = builtins.readFile ./lean_colours.lua;
       luaConfigRC.cheatsheet = builtins.replaceStrings ["@cheatsheet@"] ["${pkgs.writeTextDir "CHEATSHEET.md" (builtins.readFile ./CHEATSHEET.md)}/CHEATSHEET.md"] (builtins.readFile ./cheatsheet.lua);
       # nvf allows 500 ms, which Prettier nearly needs for a long file on a VM.
       # Saving waits only as long as formatting takes.
