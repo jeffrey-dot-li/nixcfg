@@ -161,11 +161,11 @@
 
 
         -- Using ufo provider need remap `zR` and `zM`. If Neovim is 0.6.1, remap yourself
-        vim.keymap.set('n', 'zR', require('ufo').openAllFolds)
+        vim.keymap.set('n', 'zR', require('ufo').openAllFolds, { desc = 'Unfold everything' })
         -- zM: Close All but keep Top Level (Level 1)
         vim.keymap.set('n', 'zM', function()
             require('ufo').closeFoldsWith(1)
-        end)
+        end, { desc = 'Fold everything but the top level' })
 
         -- K: Peek Fold (or hover if not folded)
         vim.keymap.set('n', 'K', function()
@@ -173,7 +173,7 @@
             if not winid then
                 vim.lsp.buf.hover()
             end
-        end)
+        end, { desc = 'Show type and docs (hover), or peek into a fold' })
         -- 3. Setup UFO
         require('ufo').setup({
             provider_selector = function(bufnr, filetype, buftype)
@@ -578,11 +578,29 @@
             action = "<cmd>Bdelete<cr>";
             desc = "Close this file";
           };
+          # VS Code's command palette. Keys without a description are plugins'
+          # internals; Enter does what the key does.
+          "<leader><space>" = {
+            lua = true;
+            action = ''
+              function()
+                require("telescope.builtin").keymaps({
+                  prompt_title = "What do you want to do?",
+                  modes = { "n" },
+                  show_plug = false,
+                  filter = function(key) return key.desc ~= nil and key.desc ~= "" end,
+                })
+              end
+            '';
+            desc = "Find an action by name (command palette)";
+          };
           "<leader>fp" = {
             action = "<CMD>Telescope buffers<CR>";
+            desc = "Switch between open files (buffers)";
           };
           "<leader>fo" = {
             action = "<CMD>Telescope current_buffer_fuzzy_find<CR>";
+            desc = "Search in this file";
           };
           # "<leader>f" = {
           #   action = "<CMD>Telescope live_grep<CR>";
@@ -618,6 +636,7 @@
 
           "<leader>v" = {
             action = "<CMD>Neotree toggle<CR>";
+            desc = "Toggle the file tree (sidebar)";
             silent = true;
           };
           # Leader k /j which are go to prev / next diagnostic

@@ -1,8 +1,9 @@
 # Neovim cheatsheet
 
 Keys for the `nvim` package built here (`default.nix`). Leader is **Space**.
-Press Space and pause: which-key lists everything that follows.
-`:Telescope keymaps` searches every binding by name.
+**`Space Space` finds any action by name** (VS Code ⌘⇧P): type what you want,
+such as `rename` or `blame`. It shows the key, and `Enter` does it. Or press
+Space and pause: which-key lists everything that follows.
 
 `:cheatsheet` opens this page inside Neovim, and `:cheatsheet lazygit` goes to
 that section (`Tab` completes the names). `:q` closes it.
