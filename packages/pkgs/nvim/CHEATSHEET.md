@@ -50,7 +50,7 @@ back to the files, `g?` lists the panel's keys, `,c` closes it.
 | `H` | Show hidden files |
 | `/` | Find a file as you type; `Enter` opens it and brings the whole tree back |
 | `f` | Show only what matches, until you clear it. Case doesn't matter |
-| `Ctrl-l` or `Ctrl-/` | Clear the `f` filter |
+| `Ctrl-l` | Clear the `f` filter |
 | `?` | All tree keys |
 
 `nvim .` opens the tree for the folder. The tree is never saved into a
@@ -262,7 +262,7 @@ Rex keeps `Ctrl-Tab` / `Ctrl-Shift-Tab` for switching its own tabs; plain
 | `gcc` / `gc` + motion | Toggle comment on a line / over a motion (`gc` in visual) |
 | `zM` / `zR` / `za` | Fold to the top level / open all / toggle one |
 | `Ctrl-u` / `Ctrl-d` | Smooth scroll half a page |
-| `Ctrl-/` | Clear search highlighting |
+| `Ctrl-l` | Clear the search: highlights in a file, the filter in the tree, the text in a picker |
 | `[ Space` / `] Space` | Add an empty line above / below |
 
 Precognition shows where `w`, `b`, `e` and friends would jump on the current

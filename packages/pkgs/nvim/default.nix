@@ -362,6 +362,14 @@
       luaConfigRC.beside = builtins.readFile ./beside.lua;
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
+      # Ctrl-l in the box where you type a tree search (or a new name).
+      luaConfigRC.tree_prompt_clear = ''
+        vim.api.nvim_create_autocmd("FileType", {
+          group = vim.api.nvim_create_augroup("nixcfg_tree_prompt", { clear = true }),
+          pattern = "neo-tree-popup",
+          callback = function(args) vim.keymap.set("i", "<C-l>", "<End><C-u>", { buffer = args.buf, desc = "Clear" }) end,
+        })
+      '';
       # The Rust server needs cargo and rustc, and opening a Rust file fails without
       # them. A project's own (devenv, rustup) are used if they work there: rustup
       # without a default toolchain has a cargo that only prints an error.
@@ -495,6 +503,12 @@
           "--hidden"
           "--glob=!**/.git/*"
         ];
+        # Ctrl-l clears what you typed, as it clears a search everywhere else.
+        setupOpts.defaults.mappings = lib.genAttrs ["i" "n"] (_: {
+          "<C-l>" = lib.generators.mkLuaInline ''
+            function(buf) require("telescope.actions.state").get_current_picker(buf):reset_prompt() end
+          '';
+        });
         # List files in the order of the tree on the left: at each level folders
         # first, then files. \1 and \2 stand in for the slashes while sorting.
         setupOpts.pickers.find_files.find_command = lib.mkForce [
@@ -596,14 +610,6 @@
             desc = "Swap \" and + registers";
           };
 
-          # Apparent sometimes Ctrl + / is sent as Ctrl + _ (apparently ascii is pretty troll)
-          # To test, go to insert mode, then do Ctrl + V then Ctrl + / (or whatever character)
-          # And it will print the control character it receives
-          "<C-/>" = {
-            action = "<cmd>nohlsearch<cr>";
-            desc = "Clear search highlight";
-          };
-
           #           # Fold
           #           "zM" = {
           #             action = "function()
@@ -682,23 +688,17 @@
         # Space is the leader in the tree too; Enter opens and closes folders.
         setupOpts.window.mappings."<space>" = "none";
 
-        # A search in the tree is a filter, which clearing the search highlight
-        # leaves alone. These keys do both; Ctrl-x is Neo-tree's own.
-        setupOpts.filesystem.window.mappings = let
-          clear = lib.generators.mkLuaInline ''
-            {
-              function(state)
-                vim.cmd("nohlsearch")
-                if state.search_pattern then require("neo-tree.sources.filesystem").reset_search(state, true) end
-              end,
-              desc = "clear_filter",
-            }
-          '';
-        in {
-          "<C-l>" = clear;
-          "<C-/>" = clear;
-          "<C-_>" = clear; # What some terminals send for Ctrl-/.
-        };
+        # Ctrl-l clears the search everywhere (docs/keybindings.md). A search in
+        # the tree is a filter, which Neovim's own Ctrl-l leaves alone.
+        setupOpts.filesystem.window.mappings."<C-l>" = lib.generators.mkLuaInline ''
+          {
+            function(state)
+              vim.cmd("nohlsearch")
+              if state.search_pattern then require("neo-tree.sources.filesystem").reset_search(state, true) end
+            end,
+            desc = "clear_filter",
+          }
+        '';
         # fd ignores case only while the search has no capital letter.
         setupOpts.filesystem.find_args = {
           fd = ["--ignore-case"];

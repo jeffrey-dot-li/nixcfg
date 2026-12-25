@@ -25,6 +25,17 @@ When adding a key:
   be unbound in our config. Rex added ⌃⇧↑/↓ (move tab) in a recent update,
   which took pi's message jumps.
 
+## One key, one meaning
+
+A key does the same thing wherever it makes sense, so there is less to learn.
+Before adding one, look for a key that already means this elsewhere and make it
+work in the new place too; prefer a program's own default over a new key. Don't
+add a second key for the same thing.
+
+| Key | Means |
+|---|---|
+| ⌃L in Neovim | Clear the search: highlights in a file, the filter in the file tree, the text in a picker or the tree's search box |
+
 ## macOS (layer 0)
 
 ⌘Space, ⌘Tab, ⌘Q, ⌘H, ⌘M, ⌘⇧3/4/5, ⌃⌘Q, and ⌃↑ / ⌃↓ / ⌃← / ⌃→ (Mission
