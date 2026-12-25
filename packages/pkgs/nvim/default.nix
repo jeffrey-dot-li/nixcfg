@@ -365,6 +365,14 @@
       luaConfigRC.beside = builtins.readFile ./beside.lua;
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
+      # nvf allows 500 ms, which Prettier nearly needs for a long file on a VM.
+      # Saving waits only as long as formatting takes.
+      formatter.conform-nvim.setupOpts.format_on_save = lib.mkForce (lib.generators.mkLuaInline ''
+        function()
+          if vim.b.nvf_format_save == false or (vim.b.nvf_format_save == nil and not vim.g.nvf_format_save) then return end
+          return { lsp_format = "fallback", timeout_ms = 3000 }
+        end
+      '');
       # Saving formats Markdown only where there is a Prettier config: elsewhere
       # it would rewrite the whole file around a small edit. Ctrl-f always does.
       luaConfigRC.markdown_format_on_save = ''
