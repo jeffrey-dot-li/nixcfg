@@ -48,7 +48,9 @@ back to the files, `g?` lists the panel's keys, `,c` closes it.
 | `a` / `d` / `r` | Add (end with `/` for a folder) / delete / rename |
 | `c` / `m` | Copy / move |
 | `H` | Show hidden files |
-| `/` | Filter |
+| `/` | Find a file as you type; `Enter` opens it and brings the whole tree back |
+| `f` | Show only what matches, until you clear it. Case doesn't matter |
+| `Ctrl-l` or `Ctrl-/` | Clear the `f` filter |
 | `?` | All tree keys |
 
 `nvim .` opens the tree for the folder. The tree is never saved into a

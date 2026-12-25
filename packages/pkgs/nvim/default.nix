@@ -681,6 +681,29 @@
 
         # Space is the leader in the tree too; Enter opens and closes folders.
         setupOpts.window.mappings."<space>" = "none";
+
+        # A search in the tree is a filter, which clearing the search highlight
+        # leaves alone. These keys do both; Ctrl-x is Neo-tree's own.
+        setupOpts.filesystem.window.mappings = let
+          clear = lib.generators.mkLuaInline ''
+            {
+              function(state)
+                vim.cmd("nohlsearch")
+                if state.search_pattern then require("neo-tree.sources.filesystem").reset_search(state, true) end
+              end,
+              desc = "clear_filter",
+            }
+          '';
+        in {
+          "<C-l>" = clear;
+          "<C-/>" = clear;
+          "<C-_>" = clear; # What some terminals send for Ctrl-/.
+        };
+        # fd ignores case only while the search has no capital letter.
+        setupOpts.filesystem.find_args = {
+          fd = ["--ignore-case"];
+          fdfind = ["--ignore-case"];
+        };
       };
 
       statusline.lualine = {
