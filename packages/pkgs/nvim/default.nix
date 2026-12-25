@@ -754,6 +754,35 @@
             desc = "clear_filter",
           }
         '';
+        # In the changed files, gg goes to the top as everywhere else, not commit
+        # and push. Committing and pushing is lazygit's (Space g g).
+        setupOpts.git_status.window.mappings =
+          lib.genAttrs ["gg" "gc" "gp" "gl" "gU"] (_: "none")
+          // {
+            "gr" = lib.generators.mkLuaInline ''
+              {
+                function(state)
+                  local node = state.tree:get_node()
+                  if not node or node.type == "message" then return end
+                  local path = node:get_id()
+                  local dir = node.type == "directory" and path or vim.fs.dirname(path)
+                  local function git(...) return vim.system({ "git", "-C", dir, ... }, { text = true }):wait() end
+                  if git("ls-tree", "--name-only", "HEAD", "--", path).stdout == "" then
+                    vim.notify(node.name .. " is new, so there is no older version to go back to. d deletes it.", vim.log.levels.WARN)
+                    return
+                  end
+                  require("neo-tree.ui.inputs").confirm("Discard all changes to " .. node.name .. "?", function(yes)
+                    if not yes then return end
+                    local result = git("checkout", "HEAD", "--", path)
+                    if result.code ~= 0 then vim.notify(result.stderr, vim.log.levels.ERROR) end
+                    vim.cmd("silent! checktime") -- show it in files that are open
+                    require("neo-tree.events").fire_event("git_event")
+                  end)
+                end,
+                desc = "discard_changes",
+              }
+            '';
+          };
         # fd ignores case only while the search has no capital letter.
         setupOpts.filesystem.find_args = {
           fd = ["--ignore-case"];

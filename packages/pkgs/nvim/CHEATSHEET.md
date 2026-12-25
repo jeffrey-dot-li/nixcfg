@@ -41,21 +41,22 @@ the files, `g?` lists the panel's keys, `,c` closes it.
 
 ## File tree (Neo-tree)
 
-| Keys                | Does                                                                                                                    |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `Space v`           | Hide / show the sidebar: the full tree or the changed files, whichever you had                                          |
-| `Enter`             | Open the file, or open / close the folder (`Space` is the leader here too)                                              |
-| `Enter` on an image | Shows it (`png`, `jpg`, `gif`, `webp`, `heic` …), also on a remote machine. Not in Neovim outside Rex, Ghostty or kitty |
-| `P`                 | Preview mode: the file under the cursor shows in a float as you move; `P` or `Esc` closes it                            |
-| `l`                 | Focus the preview to scroll it                                                                                          |
-| `s` / `S` / `t`     | Open in a vertical split / horizontal split / new tab                                                                   |
-| `a` / `d` / `r`     | Add (end with `/` for a folder) / delete / rename                                                                       |
-| `c` / `m`           | Copy / move                                                                                                             |
-| `H`                 | Show hidden files                                                                                                       |
-| `/`                 | Find a file as you type; `Enter` opens it and brings the whole tree back                                                |
-| `f`                 | Show only what matches, until you clear it. Case doesn't matter                                                         |
-| `Ctrl-l`            | Clear the `f` filter                                                                                                    |
-| `?`                 | All tree keys                                                                                                           |
+| Keys                  | Does                                                                                                                    |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `Space v`             | Hide / show the sidebar: the full tree or the changed files, whichever you had                                          |
+| `Enter`               | Open the file, or open / close the folder (`Space` is the leader here too)                                              |
+| `Enter` on an image   | Shows it (`png`, `jpg`, `gif`, `webp`, `heic` …), also on a remote machine. Not in Neovim outside Rex, Ghostty or kitty |
+| `P`                   | Preview mode: the file under the cursor shows in a float as you move; `P` or `Esc` closes it                            |
+| `l`                   | Focus the preview to scroll it                                                                                          |
+| `s` / `S` / `t`       | Open in a vertical split / horizontal split / new tab                                                                   |
+| `a` / `d` / `r`       | Add (end with `/` for a folder) / delete / rename                                                                       |
+| `c` / `m`             | Copy / move                                                                                                             |
+| `H`                   | Show hidden files                                                                                                       |
+| `/`                   | Find a file as you type; `Enter` opens it and brings the whole tree back                                                |
+| `f`                   | Show only what matches, until you clear it. Case doesn't matter                                                         |
+| `Ctrl-l`              | Clear the `f` filter                                                                                                    |
+| `g a` / `g u` / `g r` | In the changed files (`Space R f`): stage / unstage / discard the file's changes (asks first)                           |
+| `?`                   | All tree keys                                                                                                           |
 
 `nvim .` opens the tree for the folder. The tree is never saved into a session,
 so after a restore reopen it with `Space v`.
