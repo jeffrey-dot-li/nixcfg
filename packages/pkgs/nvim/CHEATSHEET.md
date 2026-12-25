@@ -291,7 +291,8 @@ goes to lazygit.
 | `gb`                             | Multi-cursor: select the word (or selection), then `n` / `N` add the next / previous match, `q` skips one, `Esc` ends |
 | `gcc` / `gc` + motion            | Toggle comment on a line / over a motion (`gc` in visual)                                                             |
 | `zM` / `zR` / `za`               | Fold to the top level / open all / toggle one                                                                         |
-| `Ctrl-u` / `Ctrl-d`              | Smooth scroll half a page                                                                                             |
+| `Ctrl-u` / `Ctrl-d`              | Scroll half a page                                                                                                    |
+| `Space t a`                      | Turn animations on or off (smooth scrolling, a trail behind the cursor). Off by default: they make every key slower   |
 | `Ctrl-l`                         | Clear the search: highlights in a file, the filter in the tree, the text in a picker                                  |
 | `[ Space` / `] Space`            | Add an empty line above / below                                                                                       |
 

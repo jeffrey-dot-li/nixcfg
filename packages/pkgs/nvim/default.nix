@@ -115,13 +115,15 @@
         })
       '';
     };
-    # Animated cursor: a short trail when the cursor jumps (works in any
-    # terminal, including Rex and over SSH). :SmearCursorToggle turns it off,
-    # e.g. on a laggy connection.
+    # Animations: a trail behind the cursor and smooth scrolling. Off, because the
+    # screen takes 0.4 s to settle after a key with them, and 0.02 s without; and
+    # together they redraw it hundreds of times (800 KB for one Ctrl-u), which is
+    # worse over SSH. Space t a turns them on until Neovim is closed.
     smear-cursor-nvim = {
       package = vip.smear-cursor-nvim;
       setup = ''
         require("smear_cursor").setup({
+          enabled = false,
           cursor_color = "#657b83", -- the theme's cursor (vscode_theme.lua)
           smear_between_buffers = true,
           smear_between_neighbor_lines = true,
@@ -132,18 +134,20 @@
     neoscroll-nvim = {
       package = vip.neoscroll-nvim;
       setup = ''
-            require('neoscroll').setup({
-          -- All these keys will now be smooth:
-          mappings = { '<C-u>', '<C-d>', '<C-b>', '<C-f>', 'zt', 'zz', 'zb' },
-          hide_cursor = true,          -- Hide cursor while scrolling
-          stop_eof = true,             -- Stop at <EOF>
-          respect_scrolloff = false,   -- Stop at scrolloff margin
-          cursor_scrolls_alone = true, -- The cursor will keep scrolling even if the window cannot
-          easing_function = "quadratic", -- simple easing function
-          pre_hook = nil,              -- Function to run before scrolling
-          post_hook = nil,             -- Function to run after scrolling
-          duration_multiplier = 0.5,
-        })
+        local keys = { "<C-u>", "<C-d>", "<C-b>", "zt", "zz", "zb" }
+        local options = { mappings = {}, easing = "quadratic", duration_multiplier = 0.5 }
+        require("neoscroll").setup(options)
+        local on = false
+        vim.keymap.set("n", "<leader>ta", function()
+          on = not on
+          require("smear_cursor").enabled = on
+          if on then
+            require("neoscroll").setup(vim.tbl_extend("force", options, { mappings = keys }))
+          else
+            for _, key in ipairs(keys) do pcall(vim.keymap.del, { "n", "x", "s" }, key) end
+          end
+          vim.notify("Animations are " .. (on and "on" or "off"))
+        end, { desc = "Toggle animations (smooth scrolling, cursor trail)" })
       '';
     };
 
