@@ -7,12 +7,15 @@ local rules = [==[
   " Types and namespaces: Core, Std.Usize, α
   syn match leanTypeName "[[:alnum:]_']\@1<!\u[[:alnum:]_']*"
   syn match leanTypeName "[[:alnum:]_']\@1<![αβγδσ][[:digit:]₀-₉']*"
+  " Names after a dot. They start at the dot, or a keyword would win: `admit` in
+  " Core.admit, `end` in self.end.
+  syn match leanDot "\." contained
   " A field: c.running.val
-  syn match leanField "\%([[:alnum:]_')\]]\.\)\@2<=[[:lower:]_][[:alnum:]_'!?]*"
+  syn match leanField "[[:alnum:]_')\]]\@1<=\.[[:lower:]_][[:alnum:]_'!?]*" contains=leanDot
   " A function or theorem in a namespace: Core.take_starting, Slot.runs
-  syn match leanQualified "\%([[:alnum:]_']\@1<!\u[[:alnum:]_']*\.\)\@80<=[[:lower:]_][[:alnum:]_'!?]*"
+  syn match leanQualified "\%([[:alnum:]_']\@1<!\u[[:alnum:]_']*\)\@80<=\.[[:lower:]_][[:alnum:]_'!?]*" contains=leanDot
   " A constructor: .Free, .zero
-  syn match leanConstructor "\%(\%(^\|[^[:alnum:]_')\]]\)\.\)\@2<=\a[[:alnum:]_']*"
+  syn match leanConstructor "[[:alnum:]_')\].]\@1<!\.\a[[:alnum:]_']*" contains=leanDot
   " A numeral with its type: 0#usize
   syn match leanNumber "[[:alnum:]_']\@1<!\d\+#\a[[:alnum:]]*"
   syn match leanOp "[⊢∣∘⊆∈∉∪∩⟹⇒∑∏]"
@@ -30,6 +33,7 @@ local rules = [==[
 
 local links = {
   leanTypeName = "@type",
+  leanDot = "Operator",
   leanField = "@property",
   leanQualified = "@function",
   leanConstructor = "@property",
