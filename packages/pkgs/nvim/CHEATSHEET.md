@@ -72,7 +72,7 @@ so after a restore reopen it with `Space v`.
 | `Space b c`                     | Pick a file from the tab bar: press the red letter that appears on it                                                                    |
 | `Space b d`                     | Close this file and keep the split. If it has unsaved changes: `s` save, `i` ignore them, `c` cancel                                     |
 | `Ctrl-^`                        | Back to the file you were in before (again: return)                                                                                      |
-| `Space t w`                     | Wrap long lines or not, for this file. Off suits wide tables: scroll sideways, or `z L` / `z H` for half a screen right / left           |
+| `Space t w`                     | Wrap long lines in this file, or stop again. Off by default: scroll sideways, or `z L` / `z H` for half a screen right / left            |
 | `Ctrl-\`                        | Toggle the terminal at the bottom (VS Code ⌃\`)                                                                                          |
 | `Space t 1`…`t 4`               | Numbered terminals                                                                                                                       |
 | `Ctrl-Esc` (or `Ctrl-\ Ctrl-n`) | Leave terminal typing mode, so `Ctrl-w` works                                                                                            |

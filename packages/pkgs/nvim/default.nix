@@ -365,6 +365,7 @@
       luaConfigRC.beside = builtins.readFile ./beside.lua;
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
+      options.wrap = false; # Space t w wraps a file's long lines.
       luaConfigRC.palette = builtins.readFile ./palette.lua;
       luaConfigRC.cheatsheet = builtins.replaceStrings ["@cheatsheet@"] ["${pkgs.writeTextDir "CHEATSHEET.md" (builtins.readFile ./CHEATSHEET.md)}/CHEATSHEET.md"] (builtins.readFile ./cheatsheet.lua);
       # nvf allows 500 ms, which Prettier nearly needs for a long file on a VM.
@@ -591,7 +592,7 @@
           #   action = "<CMD>Telescope live_grep<CR>";
           # };
 
-          # For this file only, so a wide table doesn't unwrap your prose.
+          # For this file only: wrapping suits prose, not code or wide tables.
           "<leader>tw" = {
             action = "<cmd>setlocal wrap!<cr>";
             desc = "Toggle line wrapping";
