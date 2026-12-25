@@ -116,7 +116,7 @@
       '';
     };
     # Animations: a trail behind the cursor and smooth scrolling. Off, because the
-    # screen takes 0.4 s to settle after a key with them, and 0.02 s without; and
+    # screen takes 0.1 to 0.25 s to settle after a key with them, 0.02 s without; and
     # together they redraw it hundreds of times (800 KB for one Ctrl-u), which is
     # worse over SSH. Space t a turns them on until Neovim is closed.
     smear-cursor-nvim = {
