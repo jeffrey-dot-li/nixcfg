@@ -365,6 +365,7 @@
       luaConfigRC.beside = builtins.readFile ./beside.lua;
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
+      luaConfigRC.palette = builtins.readFile ./palette.lua;
       luaConfigRC.cheatsheet = builtins.replaceStrings ["@cheatsheet@"] ["${pkgs.writeTextDir "CHEATSHEET.md" (builtins.readFile ./CHEATSHEET.md)}/CHEATSHEET.md"] (builtins.readFile ./cheatsheet.lua);
       # nvf allows 500 ms, which Prettier nearly needs for a long file on a VM.
       # Saving waits only as long as formatting takes.
@@ -577,22 +578,6 @@
           "<leader>bd" = {
             action = "<cmd>Bdelete<cr>";
             desc = "Close this file";
-          };
-          # VS Code's command palette. Keys without a description are plugins'
-          # internals; Enter does what the key does.
-          "<leader><space>" = {
-            lua = true;
-            action = ''
-              function()
-                require("telescope.builtin").keymaps({
-                  prompt_title = "What do you want to do?",
-                  modes = { "n" },
-                  show_plug = false,
-                  filter = function(key) return key.desc ~= nil and key.desc ~= "" end,
-                })
-              end
-            '';
-            desc = "Find an action by name (command palette)";
           };
           "<leader>fp" = {
             action = "<CMD>Telescope buffers<CR>";
