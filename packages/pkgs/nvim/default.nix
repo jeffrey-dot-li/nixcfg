@@ -495,6 +495,17 @@
           "--hidden"
           "--glob=!**/.git/*"
         ];
+        # List files in the order of the tree on the left: at each level folders
+        # first, then files. \1 and \2 stand in for the slashes while sorting.
+        setupOpts.pickers.find_files.find_command = lib.mkForce [
+          "${pkgs.writeShellScript "files-in-tree-order" ''
+            export LC_ALL=C
+            ${pkgs.fd}/bin/fd --type=file "$@" |
+              ${pkgs.gnused}/bin/sed 's|^|/|; s|/\([^/]*\)$|\x02\1|; s|/|\x01|g' |
+              ${pkgs.coreutils}/bin/sort |
+              ${pkgs.gnused}/bin/sed 's|[\x01\x02]|/|g; s|^/||'
+          ''}"
+        ];
         setupOpts.defaults.file_ignore_patterns = [
           "node_modules"
           ".git/"

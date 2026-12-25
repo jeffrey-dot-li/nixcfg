@@ -22,6 +22,9 @@ keymaps` searches every binding by name.
 | `Space f l s b` / `f l s w` | Document / workspace symbols |
 | `Space t d s` | TODO comments |
 
+`Space f f` lists files in the tree's order until you type; then the best
+matches come first.
+
 Inside a picker: type to filter, `Ctrl-n`/`Ctrl-p` move, `Enter` open,
 `Ctrl-v` vertical split, `Ctrl-x` horizontal split, `Ctrl-t` new tab, `Esc`
 close. Search ignored files once with `:Telescope live_grep
