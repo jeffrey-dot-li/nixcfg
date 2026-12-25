@@ -121,19 +121,18 @@
         })
       '';
     };
-    # Animations: a trail behind the cursor and smooth scrolling. Off, because the
-    # screen takes 0.1 to 0.25 s to settle after a key with them, 0.02 s without; and
-    # together they redraw it hundreds of times (800 KB for one Ctrl-u), which is
-    # worse over SSH. Space t a turns them on until Neovim is closed.
+    # Animations: a trail behind the cursor and smooth scrolling. Space t a turns
+    # them off until Neovim is closed, for a slow connection: a Ctrl-u is then one
+    # redraw, not one for every line.
     smear-cursor-nvim = {
       package = vip.smear-cursor-nvim;
       setup = ''
         require("smear_cursor").setup({
-          enabled = false,
           cursor_color = "#657b83", -- the theme's cursor (vscode_theme.lua)
           smear_between_buffers = true,
           smear_between_neighbor_lines = true,
           smear_insert_mode = true,
+          max_kept_windows = 0, -- see neoscroll
         })
       '';
     };
@@ -141,14 +140,24 @@
       package = vip.neoscroll-nvim;
       setup = ''
         local keys = { "<C-u>", "<C-d>", "<C-b>", "zt", "zz", "zb" }
-        local options = { mappings = {}, easing = "quadratic", duration_multiplier = 0.5 }
-        require("neoscroll").setup(options)
-        local on = false
+        local on = true
+        -- While there is any floating window, even a hidden one, each line of a
+        -- smooth scroll redraws the whole screen: 700 KB for a Ctrl-u, and 55 KB
+        -- without. The trail is made of them, so it pauses and keeps none.
+        local options = {
+          mappings = {},
+          easing = "quadratic",
+          duration_multiplier = 0.5,
+          pre_hook = function() require("smear_cursor").enabled = false end,
+          post_hook = function() require("smear_cursor").enabled = on end,
+        }
+        local function smooth() require("neoscroll").setup(vim.tbl_extend("force", options, { mappings = keys })) end
+        smooth()
         vim.keymap.set("n", "<leader>ta", function()
           on = not on
           require("smear_cursor").enabled = on
           if on then
-            require("neoscroll").setup(vim.tbl_extend("force", options, { mappings = keys }))
+            smooth()
           else
             for _, key in ipairs(keys) do pcall(vim.keymap.del, { "n", "x", "s" }, key) end
           end
@@ -756,8 +765,22 @@
       #   };
       # };
 
+      # Asking git for ignored files the "traditional" way makes it walk through
+      # all of them (0.6 s in a repository with a big .venv or .tools), and Neovim
+      # waits. "matching" stops at an ignored folder.
+      pluginOverrides.neo-tree-nvim = pkgs.vimPlugins.neo-tree-nvim.overrideAttrs (old: {
+        pname = "neo-tree-nvim"; # The name nvf loads it by.
+        name = "neo-tree-nvim";
+        postPatch =
+          (old.postPatch or "")
+          + ''
+            substituteInPlace lua/neo-tree/git/init.lua \
+              --replace-fail 'opts.ignored or "traditional"' 'opts.ignored or "matching"'
+          '';
+      });
       filetree.neo-tree = {
         enable = true;
+        setupOpts.git_status_async = true; # nvf's default is to wait for git.
         # Not auto_clean_after_session_restore: it closes a restored tree
         # window, and when that is the session's only window the restore fails
         # with "E444: Cannot close last window". auto-session's
