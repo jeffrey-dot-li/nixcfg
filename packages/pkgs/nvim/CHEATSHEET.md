@@ -92,6 +92,7 @@ so after a restore reopen it with `Space v`.
 | `Ctrl-f`              | Format (files also format on save)                                                            |
 | `Space e`             | Show the diagnostic under the cursor                                                          |
 | `Space j` / `Space k` | Next / previous diagnostic (also `]d` / `[d`)                                                 |
+| `:lsp restart`        | Restart the language server of this file, if it is stuck or keeps showing an old error        |
 
 Inline type hints: `:lua vim.lsp.inlay_hint.enable(true)` (`false` to hide).
 
@@ -132,6 +133,8 @@ closed until you press `, i`. The usual keys (`gd`, `gr`, `K`) work.
 
 It needs `lake` (from elan) and the project's dependencies; if a file it imports
 isn't built yet, it asks whether to build it (`restart`).
+If you install or build something while Lean is open, it may keep reporting the
+old error: `:lsp restart`. (`, r` is not enough for that.)
 
 ## With the agent beside you (`Space p`)
 

@@ -49,6 +49,8 @@ local builtin = {
   { "J", "Join with the next line" },
   { "za", "Fold or unfold here (toggle fold)" },
   { "z=", "Spelling suggestions for this word" },
+  -- Language servers
+  { ":lsp restart<CR>", "Restart the language server (LSP, Lean): it is stuck or shows old errors" },
   -- Help
   { ":Cheatsheet<CR>", "Open the cheatsheet (help, keyboard shortcuts)" },
   { ":Telescope commands<CR>", "Find a command by name" },
