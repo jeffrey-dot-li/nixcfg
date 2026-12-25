@@ -597,7 +597,7 @@ message from its parent, or input typed in its tab.
 - **Resume:** a stopped child keeps its session. The stop notice, `stop`, `list`
   and `/agents` show its session id;
   `agent({ action: "resume", id,
-  message })` relaunches it as
+message })` relaunches it as
   `pi --session <its file>` with the same id, name, mailbox, model and tools
   (saved in `meta.json` at spawn), and delivers `message` once it has started.
 - **Child:** `reply_to_parent({ message, final })`, the only way it reports.
@@ -620,7 +620,7 @@ message from its parent, or input typed in its tab.
   `pi-agent-<id>` (`tmux attach -t pi-agent-<id>`).
 - **Channel:** mailbox files under
   `~/.local/state/pi/agents/<parent session
-  id>/` (`parent/` inbox,
+id>/` (`parent/` inbox,
   `<child>/inbox/`, `<child>/status.json`, `meta.json`), addressed by ids,
   written atomically, read on directory events and a 3-second rescan.
 - **Lifecycle:** a parent reload or resume reattaches to its children; a child
@@ -737,7 +737,7 @@ thinking a profile pinned are now chosen at spawn, as each skill says.
   waits in background tasks of at most ten minutes, and always ends with a final
   report (`reply_to_parent`, `final: true`). Its HTTPS fallback runs
   `GIT_CONFIG_GLOBAL=/dev/null git -c 'credential.helper=!gh auth
-  git-credential' push https://...`:
+git-credential' push https://...`:
   the global gitconfig rewrites every `https://github.com/` URL to SSH, and no
   `-c` option undoes that.
 - **`monitor`** (a child on `gpt-6-luna`, thinking `low`): observes exactly one

@@ -66,7 +66,7 @@
 
   git-hooks.hooks.nix-fmt = {
     enable = true;
-    name = "nix fmt (treefmt: alejandra, deno for Markdown)";
+    name = "nix fmt (treefmt: alejandra, Prettier for Markdown)";
     entry = "nix fmt --";
     files = "\\.(nix|md)$";
     language = "system";

@@ -39,8 +39,8 @@
 
         treefmt = {
           programs.alejandra.enable = true;
-          # Markdown, as Neovim formats it on save (deno.json asks it to).
-          programs.deno = {
+          # Markdown, as Neovim formats it on save (.prettierrc asks it to).
+          programs.prettier = {
             enable = true;
             includes = ["*.md"];
           };

@@ -474,7 +474,7 @@ be what the marketplace pulls in instead.
 
 2. **Link the extension from the profile, once per host** (installed in Step 2,
    so `pi-vscode-link` is on PATH; run `nix profile upgrade nixcfg
-   --refresh`
+--refresh`
    first if the profile predates `pi-vscode`):
 
    ```sh

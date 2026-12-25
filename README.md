@@ -147,8 +147,8 @@ When opening terminal, should see something like
 ```
 Last login: Sun Nov  3 21:55:05 on ttys021
 HI FROM ./~ZSHENV
-HI FROM ZPROFILE 
-HI FROM PROFILE 
+HI FROM ZPROFILE
+HI FROM PROFILE
 HI FROM FISH CONFIG
 Welcome to fish, the friendly interactive shell
 Type help for instructions on how to use fish
@@ -276,7 +276,7 @@ and remove with `nix profile remove`.
 
 ```sh
 # Set default shell to fish
-# Note: This is broken for some reason on GCP. 
+# Note: This is broken for some reason on GCP.
 # See https://stackoverflow.com/questions/52768537/how-to-change-default-shell-in-a-gce-vm-instance
 chsh -s ~/.nix-profile/bin/fish
 

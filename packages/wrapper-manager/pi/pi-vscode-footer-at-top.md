@@ -133,25 +133,34 @@ setTimeout(async () => {
 setTimeout(() => {
   if (process.env.TYPE) p.write(process.env.TYPE);
 }, attachAt + 3000);
-setTimeout(() =>
-  live.write("", () =>
-    vs.write("", () => {
-      const rows = (t) =>
-        Array.from({ length: t.rows }, (_, i) =>
-          t.buffer.active.getLine(t.buffer.active.viewportY + i)
-            ?.translateToString(true) ?? "");
-      const a = rows(live), v = rows(vs);
-      let n = 0;
-      a.forEach((row, i) => {
-        if (row !== v[i]) {
-          n++;
-          console.log(`row ${i}\n  pi: ${row}\n  vs: ${v[i]}`);
-        }
-      });
-      console.log(`DIFFERING ROWS: ${n}`);
-      p.kill();
-      process.exit(0);
-    })), attachAt + 6000);
+setTimeout(
+  () =>
+    live.write("", () =>
+      vs.write("", () => {
+        const rows = (t) =>
+          Array.from(
+            { length: t.rows },
+            (_, i) =>
+              t.buffer.active
+                .getLine(t.buffer.active.viewportY + i)
+                ?.translateToString(true) ?? "",
+          );
+        const a = rows(live),
+          v = rows(vs);
+        let n = 0;
+        a.forEach((row, i) => {
+          if (row !== v[i]) {
+            n++;
+            console.log(`row ${i}\n  pi: ${row}\n  vs: ${v[i]}`);
+          }
+        });
+        console.log(`DIFFERING ROWS: ${n}`);
+        p.kill();
+        process.exit(0);
+      }),
+    ),
+  attachAt + 6000,
+);
 ```
 
 Use a **copy** of a session file (`cp "$PI_SESSION_FILE" /tmp/copy.jsonl`) so

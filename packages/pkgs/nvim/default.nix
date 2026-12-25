@@ -256,7 +256,10 @@
           enable = true;
           cHeader = true;
         };
-        markdown.enable = true;
+        markdown = {
+          enable = true;
+          format.type = ["prettier"]; # nvf's default is deno, which is being wound down.
+        };
         nix = {
           enable = true;
         };
@@ -362,14 +365,17 @@
       luaConfigRC.beside = builtins.readFile ./beside.lua;
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
-      # Saving formats Markdown only in a repository with a deno.json: elsewhere
+      # Saving formats Markdown only where there is a Prettier config: elsewhere
       # it would rewrite the whole file around a small edit. Ctrl-f always does.
       luaConfigRC.markdown_format_on_save = ''
         vim.api.nvim_create_autocmd("FileType", {
           group = vim.api.nvim_create_augroup("nixcfg_markdown_format", { clear = true }),
           pattern = "markdown",
           callback = function(args)
-            if not vim.fs.root(args.buf, { "deno.json", "deno.jsonc" }) then vim.b[args.buf].nvf_format_save = false end
+            local asked = vim.fs.root(args.buf, function(name)
+              return vim.startswith(name, ".prettierrc") or vim.startswith(name, "prettier.config.")
+            end)
+            if not asked then vim.b[args.buf].nvf_format_save = false end
           end,
         })
       '';
