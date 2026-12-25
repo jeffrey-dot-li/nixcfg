@@ -42,6 +42,23 @@
       package = vip.nvim-solarized-lua;
       setup = builtins.readFile ./vscode_theme.lua;
     };
+    # Lean: errors, types, and the goals of the proof at the cursor in a panel.
+    # The project's own Lean runs it, through elan; without one it only colours.
+    lean-nvim = {
+      package = vip.lean-nvim;
+      setup = ''
+        require("lean").setup({
+          mappings = true, -- under "," (:cheatsheet lean)
+          infoview = {
+            autoopen = function() -- A side-by-side diff has no room for it; ",i" opens it.
+              local diffview = package.loaded["diffview.lib"]
+              return not vim.wo.diff and not (diffview and diffview.get_current_view())
+            end,
+          },
+          lsp = { enable = vim.fn.executable("lake") == 1 },
+        })
+      '';
+    };
     # Bracket pair colours, like VS Code's editorBracketHighlight.
     rainbow-delimiters-nvim = {
       package = vip.rainbow-delimiters-nvim;

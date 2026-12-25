@@ -114,6 +114,25 @@ Inline type hints: `:lua vim.lsp.inlay_hint.enable(true)` (`false` to hide).
 | `]x` / `[x`                         | Jump between merge conflicts                                                                                                               |
 | `Space c o` / `c t` / `c b` / `c 0` | Take ours / theirs / both / none                                                                                                           |
 
+## Lean
+
+Opening a `.lean` file shows a panel with the goals and hypotheses at the
+cursor; move through a proof to see them change. A bar at the left edge marks
+what Lean is still checking. In a side-by-side diff the panel stays
+closed until you press `, i`. The usual keys (`gd`, `gr`, `K`) work.
+
+| Keys    | Does                                                                     |
+| ------- | ------------------------------------------------------------------------ |
+| `, i`   | Hide / show the panel                                                    |
+| `, p`   | Freeze the panel on what it shows now                                    |
+| `, x`   | Pin this place, to compare its goals with those elsewhere (`, c` clears) |
+| `, Tab` | Go into the panel; there `K` or `Enter` on a term shows its type         |
+| `, \`   | How to type the symbol under the cursor                                  |
+| `, r`   | Restart Lean for this file, after a file it imports changed              |
+
+It needs `lake` (from elan) and the project's dependencies; if a file it imports
+isn't built yet, it asks whether to build it (`restart`).
+
 ## With the agent beside you (`Space p`)
 
 In a Rex window that has both Pi and Neovim (`Cmd-Shift-G` opens Neovim beside a
