@@ -47,15 +47,21 @@
     lean-nvim = {
       package = vip.lean-nvim;
       setup = ''
-        require("lean").setup({
-          mappings = true, -- under "," (:cheatsheet lean)
-          infoview = {
-            autoopen = function() -- A side-by-side diff has no room for it; ",i" opens it.
-              local diffview = package.loaded["diffview.lib"]
-              return vim.fn.executable("lake") == 1 and not vim.wo.diff and not (diffview and diffview.get_current_view())
-            end,
-          },
-          lsp = { enable = vim.fn.executable("lake") == 1 },
+        vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
+          pattern = "*.lean",
+          once = true,
+          callback = function()
+            require("lean").setup({
+              mappings = true, -- under "," (:cheatsheet lean)
+              infoview = {
+                autoopen = function() -- A side-by-side diff has no room for it; ",i" opens it.
+                  local diffview = package.loaded["diffview.lib"]
+                  return vim.fn.executable("lake") == 1 and not vim.wo.diff and not (diffview and diffview.get_current_view())
+                end,
+              },
+              lsp = { enable = vim.fn.executable("lake") == 1 },
+            })
+          end,
         })
       '';
     };
@@ -152,23 +158,35 @@
     };
 
     cmp-cmdline = {
-      package = vip.cmp-cmdline;
+      # It would load all of nvim-cmp at startup; the setup below does this part.
+      package = vip.cmp-cmdline.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + "rm after/plugin/cmp_cmdline.lua";
+      });
       setup = ''
-        local cmp = require("cmp")
-        -- Enable completion for ':' (cmdline)
-        cmp.setup.cmdline(':', {
-          mapping = cmp.mapping.preset.cmdline(),
-          sources = cmp.config.sources({
-            { name = 'path' }    -- Hints for file paths
-          }, {
-            { name = 'cmdline' } -- Hints for commands (e.g., :wq, :noh)
-          })
-        })
-        cmp.setup.cmdline('/', {
-          mapping = cmp.mapping.preset.cmdline(),
-          sources = {
-            { name = 'buffer' } -- Hints words from the current file
-          }
+        -- After the first screen is up: it takes 40 ms to load.
+        vim.api.nvim_create_autocmd("UIEnter", {
+          once = true,
+          callback = function()
+            vim.defer_fn(function()
+            local cmp = require("cmp")
+            cmp.register_source("cmdline", require("cmp_cmdline").new())
+            -- Enable completion for ':' (cmdline)
+            cmp.setup.cmdline(':', {
+              mapping = cmp.mapping.preset.cmdline(),
+              sources = cmp.config.sources({
+                { name = 'path' }    -- Hints for file paths
+              }, {
+                { name = 'cmdline' } -- Hints for commands (e.g., :wq, :noh)
+              })
+            })
+            cmp.setup.cmdline('/', {
+              mapping = cmp.mapping.preset.cmdline(),
+              sources = {
+                { name = 'buffer' } -- Hints words from the current file
+              }
+            })
+            end, 30)
+          end,
         })
       '';
     };
@@ -386,6 +404,7 @@
       luaConfigRC.beside = builtins.readFile ./beside.lua;
       luaConfigRC.even_panels = builtins.readFile ./even_panels.lua;
       luaConfigRC.diff_wheel = builtins.readFile ./diff_wheel.lua;
+      additionalRuntimePaths = [./runtime]; # queries: read when a file of the language opens
       options.wrap = false; # Space t w wraps a file's long lines.
       luaConfigRC.palette = builtins.readFile ./palette.lua;
       luaConfigRC.lean_colours = builtins.readFile ./lean_colours.lua;

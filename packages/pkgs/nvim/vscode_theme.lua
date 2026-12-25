@@ -127,7 +127,7 @@ local function apply()
     ["@markup.heading"] = { fg = c.type },
     ["@markup.raw"] = { fg = c.string },
     ["@markup.list"] = { fg = c.punct },
-    ["@markup.list.text"] = { fg = c.builtin }, -- queries below
+    ["@markup.list.text"] = { fg = c.builtin }, -- runtime/queries
     ["@markup.marker"] = { fg = c.punct },
     ["@string.quote"] = { fg = c.punct },
     ["@markup.quote"] = { fg = c.keyword },
@@ -259,41 +259,6 @@ local function apply()
   local names = { "Red", "Yellow", "Blue", "Orange", "Green", "Violet", "Cyan" }
   for i, name in ipairs(names) do
     hl("RainbowDelimiter" .. name, { fg = c.brackets[((i - 1) % #c.brackets) + 1] })
-  end
-end
-
--- Parts that VS Code colours by themselves and Neovim's queries don't tell apart.
-local extra = {
-  markdown = [[
-    (list_item (paragraph) @markup.list.text)
-    [(atx_h1_marker) (atx_h2_marker) (atx_h3_marker) (atx_h4_marker) (atx_h5_marker) (atx_h6_marker)] @markup.marker
-  ]],
-  markdown_inline = "[(emphasis_delimiter) (code_span_delimiter)] @markup.marker",
-  python = "[(string_start) (string_end)] @string.quote",
-  go = [[
-    (interpreted_string_literal "\"" @string.quote)
-    (import_spec path: (interpreted_string_literal (interpreted_string_literal_content) @type))
-  ]],
-  rust = '(string_literal _ @string.quote (#any-of? @string.quote "\\"" "b\\"" "c\\""))',
-  lua = "(string start: _ @string.quote end: _ @string.quote)",
-  typescript = [[
-    (string ["\"" "'"] @string.quote)
-    (template_string "`" @string.quote)
-    ["const" "let" "var" "=>"] @keyword.type
-    "export" @keyword
-  ]],
-}
-extra.tsx, extra.javascript = extra.typescript, extra.typescript
-for lang, query in pairs(extra) do
-  local text = {}
-  for _, file in ipairs(vim.treesitter.query.get_files(lang, "highlights")) do
-    vim.list_extend(text, vim.fn.readfile(file))
-  end
-  text[#text + 1] = query
-  -- An invalid query would leave the whole language without colours. It is one if
-  -- the grammar renamed a node, or is missing (the minimal build): add nothing.
-  if pcall(vim.treesitter.query.parse, lang, query) then
-    vim.treesitter.query.set(lang, "highlights", table.concat(text, "\n"))
   end
 end
 
