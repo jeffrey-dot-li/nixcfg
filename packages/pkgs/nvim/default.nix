@@ -637,11 +637,6 @@
             desc = "Toggle terminal";
           };
 
-          "<leader>v" = {
-            action = "<CMD>Neotree toggle<CR>";
-            desc = "Toggle the file tree (sidebar)";
-            silent = true;
-          };
           # Leader k /j which are go to prev / next diagnostic
           # TODO: Figure out how to open hover / peek def
 

@@ -43,7 +43,7 @@ the files, `g?` lists the panel's keys, `,c` closes it.
 
 | Keys                | Does                                                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `Space v`           | Toggle the sidebar                                                                                                      |
+| `Space v`           | Hide / show the sidebar: the full tree or the changed files, whichever you had                                          |
 | `Enter`             | Open the file, or open / close the folder (`Space` is the leader here too)                                              |
 | `Enter` on an image | Shows it (`png`, `jpg`, `gif`, `webp`, `heic` …), also on a remote machine. Not in Neovim outside Rex, Ghostty or kitty |
 | `P`                 | Preview mode: the file under the cursor shows in a float as you move; `P` or `Esc` closes it                            |

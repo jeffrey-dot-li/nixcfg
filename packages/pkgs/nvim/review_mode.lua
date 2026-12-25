@@ -549,6 +549,20 @@ local function toggle_tree()
   end
 end
 
+-- Hides the tree, whichever one is showing, and brings the same one back.
+-- `Neotree toggle` would only switch from the changed files to the full tree.
+local hidden_tree = "filesystem"
+
+local function toggle_sidebar()
+  local source = tree_source()
+  if source then
+    hidden_tree = source
+    vim.cmd("Neotree close")
+  else
+    vim.cmd("Neotree left " .. hidden_tree)
+  end
+end
+
 -- Diffview with Neo-tree in place of its own file list. Diffview does all of
 -- the diffing; this only tells it which file was picked.
 local tree_view -- the Diffview opened that way
@@ -907,6 +921,7 @@ vim.api.nvim_create_user_command("ReviewStart", function()
   end
 end, { desc = "Open the review's changed files" })
 
+map("n", "<leader>v", toggle_sidebar, { desc = "Toggle the file tree (sidebar)" })
 map("n", "<leader>Rf", toggle_tree, { desc = "Review: toggle changed files / full repo tree" })
 map("n", "<leader>Rd", toggle_diffview, { desc = "Review: open / close the side-by-side diff (Diffview)" })
 map("n", "<leader>RD", toggle_inline, { desc = "Review: show / hide the diff inline, in the files" })
