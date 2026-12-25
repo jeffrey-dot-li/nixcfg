@@ -7,7 +7,11 @@
 local c = {
   bg = "#fdf6e3",
   bg_alt = "#eee8d5", -- current line, selection, gutter, panels
-  fg = "#657b83",
+  -- The theme sets no editor.foreground or foreground, so VS Code uses its own
+  -- defaults for a light theme: plain text, and text in the sidebar.
+  fg = "#333333",
+  fg_sidebar = "#616161",
+  cursor = "#657b83",
   comment = "#93a1a1",
   line_nr = "#9ca8a6",
   line_nr_active = "#6f7776",
@@ -39,6 +43,8 @@ local function apply()
   -- Editor
   hl("Normal", { fg = c.fg, bg = c.bg })
   hl("NormalNC", { fg = c.fg, bg = c.bg })
+  hl("NeoTreeNormal", { fg = c.fg_sidebar, bg = c.bg })
+  hl("NeoTreeNormalNC", { fg = c.fg_sidebar, bg = c.bg })
   hl("CursorLine", { bg = c.bg_alt })
   -- VS Code uses bg_alt for selections too, but hides the current-line
   -- highlight under them; Neovim draws both, so a selection on the cursor
@@ -48,7 +54,7 @@ local function apply()
   hl("CursorLineNr", { fg = c.line_nr_active, bg = c.bg_alt, bold = true })
   hl("SignColumn", { bg = c.bg_alt })
   hl("FoldColumn", { fg = c.line_nr, bg = c.bg_alt })
-  hl("Cursor", { fg = c.bg, bg = c.fg })
+  hl("Cursor", { fg = c.bg, bg = c.cursor })
 
   -- Syntax (legacy groups, used where treesitter has no parser)
   hl("Comment", { fg = c.comment, italic = true })
