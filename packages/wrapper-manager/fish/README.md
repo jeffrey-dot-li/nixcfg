@@ -4,7 +4,6 @@
 env -i PATH="/opt/homebrew/bin:/bin:/usr/bin:/usr/sbin:/sbin" /bin/zsh  -l -f
 ```
 
-
 # SSH on mac
 
 ```sh

@@ -66,8 +66,8 @@ The Neovim definition is a special case because it returns both `nvim` and
 ## wrapper-manager packages
 
 Every immediate subdirectory of `wrapper-manager/` is loaded as a
-`wrapper-manager` module. The packages produced by those modules are merged
-with the packages from `pkgs/`.
+`wrapper-manager` module. The packages produced by those modules are merged with
+the packages from `pkgs/`.
 
 Use this directory when configuration depends on `wrapper-manager`; otherwise,
 prefer a self-contained package under `pkgs/`.
@@ -79,16 +79,15 @@ app through Finder does not invoke its `$out/bin` wrapper.
 
 ### Prebuilt binaries
 
-Some packages (e.g. `opencode`, `codex`) do not build from source; they fetch
-a prebuilt release binary and install it. Unpacking and installing such a
-binary can succeed even when it cannot run on the target platform (wrong
-dynamic loader, wrong libc - such as a dynamically linked musl artifact on
-NixOS - or wrong architecture). Because the build still succeeds, the
-breakage only shows up at first interactive use, often on an OS other than
-the one you built on.
+Some packages (e.g. `opencode`, `codex`) do not build from source; they fetch a
+prebuilt release binary and install it. Unpacking and installing such a binary
+can succeed even when it cannot run on the target platform (wrong dynamic
+loader, wrong libc - such as a dynamically linked musl artifact on NixOS - or
+wrong architecture). Because the build still succeeds, the breakage only shows
+up at first interactive use, often on an OS other than the one you built on.
 
-**Convention:** every derivation that installs a prebuilt binary must
-verify it runs, as part of the build. Set `doInstallCheck = true` and add an
+**Convention:** every derivation that installs a prebuilt binary must verify it
+runs, as part of the build. Set `doInstallCheck = true` and add an
 `installCheckPhase` with a trivial smoke command:
 
 ```nix
@@ -100,19 +99,19 @@ installCheckPhase = ''
 ```
 
 Pick a cheap command that exits 0 without network, TTY, or configuration -
-usually `--version`, or `--help` (or the equivalent) if the tool has no
-version flag. A binary that cannot load (missing interpreter, missing
-shared library, wrong architecture) then fails the build loudly on the
-platform being built instead of failing silently at runtime.
+usually `--version`, or `--help` (or the equivalent) if the tool has no version
+flag. A binary that cannot load (missing interpreter, missing shared library,
+wrong architecture) then fails the build loudly on the platform being built
+instead of failing silently at runtime.
 
 ### Editors (VS Code and Cursor)
 
 `wrapper-manager/editors` exports `vscode` and `cursor`, both built with
 `pkgs.vscode-with-extensions` (VS Code's `pkgs.vscode` and Cursor's
 `pkgs.code-cursor` respectively) plus a curated core extension set: VSCode
-Neovim, Nix IDE, GitLens, Error Lens, Material Icon Theme, Code Spell
-Checker, Prettier, and a locally packaged `My Custom Theme` extension. Build
-or install either directly with:
+Neovim, Nix IDE, GitLens, Error Lens, Material Icon Theme, Code Spell Checker,
+Prettier, and a locally packaged `My Custom Theme` extension. Build or install
+either directly with:
 
 ```sh
 nix build .#vscode
@@ -123,29 +122,29 @@ nix profile install .#cursor
 
 Settings are **immutable and repository-authoritative**. `config/` holds the
 shared, sanitized `settings.base.json` and `keybindings.json`, plus a small
-`settings.cursor-overrides.json` for `cursor.*` and Composer-specific keys
-that get merged on top of the shared settings for Cursor only. Tool paths
-(Neovim, `nil`, Alejandra, Git) are substituted with the paths of packages in
-this flake's closure rather than hardcoded machine paths.
+`settings.cursor-overrides.json` for `cursor.*` and Composer-specific keys that
+get merged on top of the shared settings for Cursor only. Tool paths (Neovim,
+`nil`, Alejandra, Git) are substituted with the paths of packages in this
+flake's closure rather than hardcoded machine paths.
 
 On every launch, both wrappers run a script (via `wrapFlags = ["--run" ...]`,
 which requires `wrapperType = "shell"`) that symlinks the managed
-`settings.json` and `keybindings.json` into the platform-native `User`
-directory (e.g. `~/Library/Application Support/Code/User` on Darwin,
-`~/.config/Code/User` on Linux), backing up a pre-existing regular file once.
-Everything else under that directory - authentication, workspace history,
-caches, `globalStorage`, etc. - is left writable and unmanaged. Interactively
-installed extensions are ignored on the next rebuild because the curated Nix
-extension list is the sole source of truth for `--extensions-dir`.
+`settings.json` and `keybindings.json` into the platform-native `User` directory
+(e.g. `~/Library/Application Support/Code/User` on Darwin, `~/.config/Code/User`
+on Linux), backing up a pre-existing regular file once. Everything else under
+that directory - authentication, workspace history, caches, `globalStorage`,
+etc. - is left writable and unmanaged. Interactively installed extensions are
+ignored on the next rebuild because the curated Nix extension list is the sole
+source of truth for `--extensions-dir`.
 
-`config/extensions-full-reference.txt` keeps the previous, much larger
-extension list purely as reference for extensions that may be worth curating
-in the future; it is not installed by either wrapper.
+`config/extensions-full-reference.txt` keeps the previous, much larger extension
+list purely as reference for extensions that may be worth curating in the
+future; it is not installed by either wrapper.
 
-Both wrappers also wrap the Electron executable inside the Darwin `.app`
-bundle (`$out/Applications/<name>.app/Contents/MacOS/Electron`), mirroring
-Kitty's approach, since launching through Finder or Spotlight does not go
-through `$out/bin`.
+Both wrappers also wrap the Electron executable inside the Darwin `.app` bundle
+(`$out/Applications/<name>.app/Contents/MacOS/Electron`), mirroring Kitty's
+approach, since launching through Finder or Spotlight does not go through
+`$out/bin`.
 
 ## Default profile
 

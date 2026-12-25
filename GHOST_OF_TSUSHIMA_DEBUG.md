@@ -1,8 +1,8 @@
 # Ghost of Tsushima freeze on `latte` — debugging notes
 
 Status: **UNRESOLVED**. Written up so the search does not have to start over.
-Host: `latte` (NixOS, `hosts/nixos/latte`). Game: Ghost of Tsushima DIRECTOR'S CUT,
-Steam app id **2215430**.
+Host: `latte` (NixOS, `hosts/nixos/latte`). Game: Ghost of Tsushima DIRECTOR'S
+CUT, Steam app id **2215430**.
 
 ## Symptom
 
@@ -10,9 +10,9 @@ Per the owner: the game **freezes on the loading screen**. Started roughly a
 couple of months before 2026-10-25, suspected to follow a NixOS upgrade.
 
 When driven interactively on 2026-10-25, the observable failure was **earlier**
-than a freeze: pressing Play produced a coredump from
-`wine64-preloader` **before the game launched**, while Steam's install script
-was running the PSPC SDK installer.
+than a freeze: pressing Play produced a coredump from `wine64-preloader`
+**before the game launched**, while Steam's install script was running the PSPC
+SDK installer.
 
     Command Line: .../Proton - Experimental/files/lib/wine/i386-unix/wine64-preloader \
                   .../files/lib/wine/i386-unix/wine64 \
@@ -27,16 +27,16 @@ never reproduced; only this startup crash was. Do not assume they share a cause.
 
 ## Environment at time of debugging
 
-| | |
-| --- | --- |
-| GPU | NVIDIA RTX 5070 Ti (GB203, Blackwell) + AMD Radeon 610M iGPU |
-| Driver | `595.45.04`, via `nvidiaPackages.beta` (unpinned, tracks nixpkgs) |
-| Kernel | `6.18.58` (nixpkgs default `linuxPackages`) |
-| CPU | AMD Ryzen 7 7700X, microcode `0xa60120c` |
-| Session | KDE Plasma 6.8.1 Wayland (`kwin_wayland`), Xwayland on `:0`/`:1` |
-| Proton | `Proton - Experimental`, `experimental-11.0-20261014` (Wine 11) |
-| Proton pin | `CompatToolMapping` -> `proton_experimental` for app 2215430 |
-| Prefix | `compatdata/2215430`, recreated 2026-09-30 |
+|             |                                                                     |
+| ----------- | ------------------------------------------------------------------- |
+| GPU         | NVIDIA RTX 5070 Ti (GB203, Blackwell) + AMD Radeon 610M iGPU        |
+| Driver      | `595.45.04`, via `nvidiaPackages.beta` (unpinned, tracks nixpkgs)   |
+| Kernel      | `6.18.58` (nixpkgs default `linuxPackages`)                         |
+| CPU         | AMD Ryzen 7 7700X, microcode `0xa60120c`                            |
+| Session     | KDE Plasma 6.8.1 Wayland (`kwin_wayland`), Xwayland on `:0`/`:1`    |
+| Proton      | `Proton - Experimental`, `experimental-11.0-20261014` (Wine 11)     |
+| Proton pin  | `CompatToolMapping` -> `proton_experimental` for app 2215430        |
+| Prefix      | `compatdata/2215430`, recreated 2026-09-30                          |
 | Last played | `LastPlayed` = 2026-07-04 (per `userdata/*/config/localconfig.vdf`) |
 
 `programs.nix-ld.enable = true` (see `hosts/nixos/latte/gpu.nix`).
@@ -80,8 +80,8 @@ So neither Wine nor the kernel is fundamentally unusable for Wine.
 
 Subcode ground truth (from `asm/prctl.h`, confirmed):
 
-| symbol | value |
-| --- | --- |
+| symbol        | value    |
+| ------------- | -------- |
 | `ARCH_SET_GS` | `0x1001` |
 | `ARCH_SET_FS` | `0x1002` |
 | `ARCH_GET_FS` | `0x1003` |
@@ -101,20 +101,21 @@ pointed at a bare `mmap`'d page with no TLS. Not a kernel bug.
     /lib64/ld-linux-x86-64.so.2 -> .../nix-ld-2.0.6/libexec/nix-ld     (exists)
     /lib/ld-linux.so.2                                                  (MISSING)
 
-Wine emits `_r_debug not found in ld.so` and `/lib/ld-linux.so.2: could not open`
-depending on which entry point is used. Whether this is on the game's actual
-launch path was **not** established — Proton normally sets up its own runtime
-rather than relying on the host `/lib`. Treat as a lead, not a cause.
+Wine emits `_r_debug not found in ld.so` and
+`/lib/ld-linux.so.2: could not open` depending on which entry point is used.
+Whether this is on the game's actual launch path was **not** established —
+Proton normally sets up its own runtime rather than relying on the host `/lib`.
+Treat as a lead, not a cause.
 
 ### 5. Kernel/NVIDIA compatibility matrix (build results only)
 
-| Kernel | NVIDIA 595.45.04 kernel modules | Note |
-| --- | --- | --- |
-| `6.18.58` (current) | running | |
-| `6.12.114` (LTS) | **builds cleanly** | all 5 `.ko` (nvidia, -drm, -modeset, -uvm, -peermem), signed, `DEPMOD` ok |
-| `7.3` (`linuxPackages_latest`) | **fails to compile** | `nvidia/nv-gpio.c: fatal error: linux/of_gpio.h: No such file or directory` |
+| Kernel                         | NVIDIA 595.45.04 kernel modules | Note                                                                        |
+| ------------------------------ | ------------------------------- | --------------------------------------------------------------------------- |
+| `6.18.58` (current)            | running                         |                                                                             |
+| `6.12.114` (LTS)               | **builds cleanly**              | all 5 `.ko` (nvidia, -drm, -modeset, -uvm, -peermem), signed, `DEPMOD` ok   |
+| `7.3` (`linuxPackages_latest`) | **fails to compile**            | `nvidia/nv-gpio.c: fatal error: linux/of_gpio.h: No such file or directory` |
 
-7.3 is therefore not an option while on driver 595. 6.12 is *buildable*; that
+7.3 is therefore not an option while on driver 595. 6.12 is _buildable_; that
 says nothing about whether it fixes the freeze.
 
 ## Retracted hypotheses — do not re-investigate
@@ -126,9 +127,9 @@ Recorded because these were stated during debugging and were **wrong**.
 2. **"`arch_prctl(ARCH_SET_FS)` is broken / kernel bug."** Wrong — it returns 0
    every time. The SIGSEGV was in the harness: setting FS to a non-TLS page and
    then calling into libc. Correct kernel behaviour.
-3. **"`CONFIG_X86_FSGSBASE` is missing from the kernel config."** Wrong —
-   that is not a mainline Kconfig symbol; FSGSBASE is unconditional on x86_64.
-   Its absence from `.config` is normal.
+3. **"`CONFIG_X86_FSGSBASE` is missing from the kernel config."** Wrong — that
+   is not a mainline Kconfig symbol; FSGSBASE is unconditional on x86_64. Its
+   absence from `.config` is normal.
 4. **"NVIDIA 595 `Xid 109 CTX SWITCH TIMEOUT` regression."** Web search showed
    such reports exist for 595.x on RTX 50-series, but **no `Xid` was ever
    observed on this machine** (`journalctl -k` clean apart from the NIC's
@@ -151,7 +152,7 @@ Launch options for the game (Steam -> Properties -> Launch Options):
     PROTON_LOG=1 PROTON_LOG_DIR=/home/jeffreyli/got-logs DXVK_LOG_LEVEL=info VKD3D_DEBUG=warn gamemoderun %command%
 
 then read `~/got-logs/steam-2215430.log`. Note the PSPC SDK `icacls` crash
-happens *before* the game, so if that still coredumps the freeze may never be
+happens _before_ the game, so if that still coredumps the freeze may never be
 reachable until the SDK install is resolved.
 
 Open questions worth answering from the log:
@@ -166,13 +167,15 @@ Open questions worth answering from the log:
 - `~/.local/share/Steam/steamapps/compatdata/2215430/.../PSPC_SDK/S22/` left
   empty by the failed install. Safe to delete to force a clean re-run:
   `rm -rf .../drive_c/ProgramData/"Sony Interactive Entertainment Inc"`
-- The prefix contains `My Documents BACKUP/` alongside `Documents/` (2026-09-30),
-  i.e. a save-preservation attempt. Confirm saves before any prefix reset.
+- The prefix contains `My Documents BACKUP/` alongside `Documents/`
+  (2026-09-30), i.e. a save-preservation attempt. Confirm saves before any
+  prefix reset.
 - `core.fsmonitor=false` was set **locally** in this repo (overrides the global
   `fsmonitor = true`) to stop git's fsmonitor daemon breaking `nix flake`
   evaluation via `.git/fsmonitor--daemon.ipc`. Revert with
   `git config --local --unset core.fsmonitor` when done.
-- A stray empty file `EOF` exists at the repo root (likely a heredoc typo).
-  Not touched.
+- A stray empty file `EOF` exists at the repo root (likely a heredoc typo). Not
+  touched.
 - `hosts/nixos/nixos-defaults.nix` + `flake.nix` + `inputs.md` changes from the
-  earlier `vscode-server` work are unrelated to this and were verified separately.
+  earlier `vscode-server` work are unrelated to this and were verified
+  separately.

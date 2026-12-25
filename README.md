@@ -1,4 +1,3 @@
-
 ```sh
 sudo nixos-rebuild switch --flake .#latte
 sudo nix run nix-darwin -- switch --flake '.#applin' --show-trace
@@ -14,39 +13,58 @@ nix profile remove
 
 ## Key bindings
 
-Which layer (macOS, the VS Code/kitty/Rex UI, or pi/Neovim) owns which keys: [docs/keybindings.md](docs/keybindings.md).
+Which layer (macOS, the VS Code/kitty/Rex UI, or pi/Neovim) owns which keys:
+[docs/keybindings.md](docs/keybindings.md).
 
 ## Mac OS
 
 ### Install Nix:
-Install Lix with the Lix installer (a fork of https://github.com/DeterminateSystems/nix-installer; background: https://nixcademy.com/posts/nix-on-macos/):
+
+Install Lix with the Lix installer (a fork of
+https://github.com/DeterminateSystems/nix-installer; background:
+https://nixcademy.com/posts/nix-on-macos/):
 
 ```sh
 curl -sSf -L https://install.lix.systems/lix | sh -s -- install
 ```
 
-**Right after installing, back up the Nix Store volume password and set Terminal.app to `/bin/zsh`.** The `/nix` volume is encrypted with a random password whose only copy is in the System keychain; if that copy is lost, Nix has to be reinstalled. See [docs/macos-nix-store.md](docs/macos-nix-store.md) for the setup steps and for what to do when macOS asks for the "Nix Store" password at boot.
+**Right after installing, back up the Nix Store volume password and set
+Terminal.app to `/bin/zsh`.** The `/nix` volume is encrypted with a random
+password whose only copy is in the System keychain; if that copy is lost, Nix
+has to be reinstalled. See [docs/macos-nix-store.md](docs/macos-nix-store.md)
+for the setup steps and for what to do when macOS asks for the "Nix Store"
+password at boot.
 
-If nix-darwin refuses to start because `/etc/nix/nix.conf` exists, move it aside with `sudo mv /etc/nix/nix.conf /etc/nix/nix.conf.before-nix-darwin`.
+If nix-darwin refuses to start because `/etc/nix/nix.conf` exists, move it aside
+with `sudo mv /etc/nix/nix.conf /etc/nix/nix.conf.before-nix-darwin`.
 
 ### Run configuration script:
+
 Use the host's own configuration: `applin` or `co-applin`.
+
 ```sh
-sudo nix run nix-darwin --extra-experimental-features nix-command --extra-experimental-features flakes -- switch --flake .\#applin 
+sudo nix run nix-darwin --extra-experimental-features nix-command --extra-experimental-features flakes -- switch --flake .\#applin
 ```
 
 ### Test it works
+
 ```sh
 nix flake update
 sudo darwin-rebuild switch --flake .\#applin --option extra-sandbox-paths /nix/store --option sandbox relaxed
 ```
- - Note: the extra option is to make sure it doesn't exceed max sandbox size, not 100% sure why it does this but it wil exceed when building latex. See https://github.com/NixOS/nix/issues/4119#issuecomment-2561973914.
 
-At this point `nvim` should also be configured. 
-Shell environment variable should be set in both `$SHELL_PATH` and `cat /etc/shells` (it will resolve to something like `/nix/store/js5ylmh31vk4zr23vs9jasj1s51rz43f-wrapper-manager/bin/nucleus`).
+- Note: the extra option is to make sure it doesn't exceed max sandbox size, not
+  100% sure why it does this but it wil exceed when building latex. See
+  https://github.com/NixOS/nix/issues/4119#issuecomment-2561973914.
+
+At this point `nvim` should also be configured. Shell environment variable
+should be set in both `$SHELL_PATH` and `cat /etc/shells` (it will resolve to
+something like
+`/nix/store/js5ylmh31vk4zr23vs9jasj1s51rz43f-wrapper-manager/bin/nucleus`).
 
 Last just configure system to use it as default shell in `~/.profile`:
-```sh
+
+````sh
 #! /bin/bash
 
 echo "Sourcing ~/.profile ${__USER_SHELL_SOURCED}"
@@ -103,12 +121,11 @@ esac
 Finally, in `~/.zprofile` just source the `~/.profile`:
 ```sh
 source ~/.profile
-```
+````
 
 For mac, add to `~/.config/fish/config.fish`:
 
 ```sh
-
 fish_add_path --move --prepend ~/.nix-profile/bin
 fish_add_path --move --prepend /nix/var/nix/profiles/default/bin
 fish_add_path --move --prepend /run/current-system/sw/bin
@@ -117,16 +134,16 @@ if status is-interactive
     # Commands to run in interactive sessions can go here
     echo "HI FROM FISH CONFIG"
 end
-
-
 ```
 
+Note that this relies on the default shell being loaded to be zsh. This is
+because if we set to bin/nucleus by default, it can't read system environment
+variables properly (So `nix` will not be defined). We set it to zsh, and then
+load the shellWrapper in the ~/.profile from the $SHELL_PATH environment
+variable.
 
-Note that this relies on the default shell being loaded to be zsh.
-This is because if we set to bin/nucleus by default, it can't read system environment variables properly (So `nix` will not be defined).
-We set it to zsh, and then load the shellWrapper in the ~/.profile from the $SHELL_PATH environment variable.
+When opening terminal, should see something like
 
-When opening terminal, should see something like 
 ```
 Last login: Sun Nov  3 21:55:05 on ttys021
 HI FROM ./~ZSHENV
@@ -135,17 +152,21 @@ HI FROM PROFILE
 HI FROM FISH CONFIG
 Welcome to fish, the friendly interactive shell
 Type help for instructions on how to use fish
-~ on ☁️  jeffreyli@cohere.com 
+~ on ☁️  jeffreyli@cohere.com
 ```
 
-Use `chsh -s /bin/zsh` to set the default shell to zsh.
-Use `dscl . -read ~/ UserShell` to check the current shell.
+Use `chsh -s /bin/zsh` to set the default shell to zsh. Use
+`dscl . -read ~/ UserShell` to check the current shell.
 
-Note also that kitty for some reason doesn't always update to shell defined by `dscl . -read ~/ UserShell` immediately. I don't know why there is a desync against default terminal program on Mac. Always check default terminal program on Mac to see what shell is actually being used.
+Note also that kitty for some reason doesn't always update to shell defined by
+`dscl . -read ~/ UserShell` immediately. I don't know why there is a desync
+against default terminal program on Mac. Always check default terminal program
+on Mac to see what shell is actually being used.
 
 # Cachix:
 
 ## Pulling:
+
 ```sh
 nix profile install nixpkgs#cachix
 cachix use jeffrey-dot-li
@@ -156,6 +177,7 @@ nix profile upgrade --refresh nixcfg
 ```
 
 To login:
+
 ```sh
 cachix authtoken <TOKEN>
 > Written to /Users/jeffrey/.config/cachix/cachix.dhall
@@ -165,21 +187,24 @@ cachix push jeffrey-dot-li ./result
 nix path-info --store https://jeffrey-dot-li.cachix.org "$(nix path-info ./result)"
 ```
 
-For CI on GitHub Actions, add a repository secret named `CACHIX_AUTH_TOKEN`.
-The workflow in `.github/workflows/flake-build.yml` builds `.#default` across
-`x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`, pulls from the `jeffrey-dot-li` cache,
-and pushes new artifacts on `main`.
+For CI on GitHub Actions, add a repository secret named `CACHIX_AUTH_TOKEN`. The
+workflow in `.github/workflows/flake-build.yml` builds `.#default` across
+`x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`, pulls from the
+`jeffrey-dot-li` cache, and pushes new artifacts on `main`.
 
 ## Updating
+
 ```sh
 nix flake update
 ```
 
 ## Use this Shell as a dependency:
+
 ### Deprecated! Don't do this, just use direnv + whatever flake.nix you wnat to use
 
-The correct pattern is, in another project, create a `flake.nix` that uses that projects dependencies (node, python, etc).
-To use this shell as the base, add the following:
+The correct pattern is, in another project, create a `flake.nix` that uses that
+projects dependencies (node, python, etc). To use this shell as the base, add
+the following:
 
 ```nix
 # Template from https://github.com/the-nix-way/dev-templates/blob/main/README.md
@@ -225,16 +250,15 @@ To use this shell as the base, add the following:
 }
 ```
 
-
 ## Debian:
+
 ### Install:
 
-Install nix, clone repo. 
-https://lix.systems/install/
+Install nix, clone repo. https://lix.systems/install/
 
 ### Setup:
-```sh
 
+```sh
 # Then install:
 pushd nixcfg
 nix profile install
@@ -245,7 +269,8 @@ direnv allow
 nix profile upgrade '.*' --refresh
 ```
 
-This will install into `~/.nix-profile/bin`. Can list with `nix profile list` and remove with `nix profile remove`.
+This will install into `~/.nix-profile/bin`. Can list with `nix profile list`
+and remove with `nix profile remove`.
 
 ### Path configuration:
 
@@ -259,10 +284,9 @@ chsh -s ~/.nix-profile/bin/fish
 ~/.nix-profile/bin/fish
 ```
 
-
-
 # Cleaning out old builds:
-TODO: add these as aliases 
+
+TODO: add these as aliases
 
 ```sh
 sudo nix-env --list-generations --profile /nix/var/nix/profiles/system
@@ -272,6 +296,7 @@ sudo nix-env --profile /nix/var/nix/profiles/system --delete-generations 30d # k
 ```
 
 TODO: Document how to clean nix garbage after rebuilds.
+
 ```sh
 nix-store --gc
 ```
@@ -279,6 +304,7 @@ nix-store --gc
 # COMMON ERRORS:
 
 ## Git: `No user exists for uid xxxx`
+
 -> https://discourse.nixos.org/t/unable-to-use-nixpkgs-git-on-rhel-7/12598
 
 ```sh
@@ -286,6 +312,3 @@ sudo apt install nscd
 sudo systemctl enable nscd
 sudo systemctl start nscd
 ```
-
-
-

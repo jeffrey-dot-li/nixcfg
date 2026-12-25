@@ -17,15 +17,15 @@ Bootstraps a fresh Linux VM or Coder workspace with Nix + this repo's shell
 instead of VM Steps 1–2; do not run the Lix daemon installer there. This is
 bootstrap-only: it does not migrate project data, cloud credentials
 (gcloud/gh/kube/docker auth), or copy files from an old VM — that's handled
-separately (e.g. `scp`, `gcloud auth login`, `gh auth login`, regenerating
-kube contexts).
+separately (e.g. `scp`, `gcloud auth login`, `gh auth login`, regenerating kube
+contexts).
 
 ## Precondition: SSH access must already be configured
 
 This skill requires a working SSH alias already configured in `~/.ssh/config`
-(or a Coder extension-managed `Include` file and matching wildcard `Host`).
-It does not create or modify SSH config. If there's no entry yet, set one up
-first (e.g. following the pattern of other GCP VMs in `~/.ssh/config` using
+(or a Coder extension-managed `Include` file and matching wildcard `Host`). It
+does not create or modify SSH config. If there's no entry yet, set one up first
+(e.g. following the pattern of other GCP VMs in `~/.ssh/config` using
 `gcloud compute start-iap-tunnel`), then verify it works before continuing:
 
 ```bash
@@ -35,12 +35,12 @@ ssh -o BatchMode=yes -o ConnectTimeout=20 <host-alias> 'echo CONNECTED && cat /e
 ## Coder-specific path: root-run workspace without systemd
 
 Use this only after confirming the exact SSH alias for the active workspace,
-`id -u` is `0`, `/etc/os-release` identifies Linux, and PID 1 is `coder` (or
-the workspace's container entrypoint). The Coder extension may add SSH aliases
+`id -u` is `0`, `/etc/os-release` identifies Linux, and PID 1 is `coder` (or the
+workspace's container entrypoint). The Coder extension may add SSH aliases
 through an `Include` file; do not guess a workspace name or connect to a
 different Coder instance. Inspect first: `~/.nix-profile/bin/nix --version`,
-`/nix`, `~/.config/nix/nix.conf`, `nix profile list`, and `df -h /nix /root`.
-If Nix is already healthy, do not reinstall it.
+`/nix`, `~/.config/nix/nix.conf`, `nix profile list`, and `df -h /nix /root`. If
+Nix is already healthy, do not reinstall it.
 
 **After a workspace restart** (it clears `/nix` and `/tmp`; `/root` stays),
 `coder-bootstrap.sh` next to this file runs every step below in order: Nix,
@@ -51,13 +51,14 @@ already present) and the Rex server. It is idempotent:
 ssh jeffrey-coder 'bash -s' < .cursor/skills/setup-remote-vm/coder-bootstrap.sh
 ```
 
-On a new workspace, still do the `.profile` and Rex steps by hand first
-(see "Rex on Coder" below).
+On a new workspace, still do the `.profile` and Rex steps by hand first (see
+"Rex on Coder" below).
 
-Coder's root container has no systemd and disallows mount namespaces (`unshare
---mount` fails). The Lix daemon installer used on GCP VMs does **not** work
-here. Install upstream Nix in single-user mode instead. This installer warns
-that root is unsupported and requires an empty build-user group **during
+Coder's root container has no systemd and disallows mount namespaces
+(`unshare
+--mount` fails). The Lix daemon installer used on GCP VMs does **not**
+work here. Install upstream Nix in single-user mode instead. This installer
+warns that root is unsupported and requires an empty build-user group **during
 installation**; don't copy this exception to the final build configuration:
 
 ```sh
@@ -67,9 +68,9 @@ NIX_CONFIG='build-users-group =' bash /tmp/nix-install-coder.sh \
 ```
 
 The installer may be rerun after a partial `/nix` installation. For later
-commands in the current shell, use `~/.nix-profile/bin/nix` explicitly or
-source `~/.nix-profile/etc/profile.d/nix.sh`. Keep `NIX_REMOTE=local` if an
-older Coder shell profile still points at an unavailable Lix daemon.
+commands in the current shell, use `~/.nix-profile/bin/nix` explicitly or source
+`~/.nix-profile/etc/profile.d/nix.sh`. Keep `NIX_REMOTE=local` if an older Coder
+shell profile still points at an unavailable Lix daemon.
 
 **Before building the profile**, create unprivileged builder accounts and
 configure the root-local Nix store. Only add settings that are absent; preserve
@@ -99,14 +100,13 @@ max-jobs = 2
 Check only these settings with
 `~/.nix-profile/bin/nix config show | grep -E '^(build-users-group|sandbox|sandbox-fallback|max-jobs|experimental-features) ='`
 and verify `getent group nixbld`; do not dump other config (it may contain
-credentials).
-Because Coder blocks mount namespaces, **sandboxing is unavailable**; builders
-run as unprivileged `nixbld` users, but builds are not isolated from the
-container. Build only trusted flakes. If a previous unsandboxed root build
-created `/homeless-shelter`, inspect it and move it to a private backup under
-`/root/.cache/` with mode `0700` before retrying; don't blindly delete
-unknown contents. A
-non-root builder then cannot recreate it at the filesystem root.
+credentials). Because Coder blocks mount namespaces, **sandboxing is
+unavailable**; builders run as unprivileged `nixbld` users, but builds are not
+isolated from the container. Build only trusted flakes. If a previous
+unsandboxed root build created `/homeless-shelter`, inspect it and move it to a
+private backup under `/root/.cache/` with mode `0700` before retrying; don't
+blindly delete unknown contents. A non-root builder then cannot recreate it at
+the filesystem root.
 
 ### Add the Cachix binary cache before installing the profile
 
@@ -148,7 +148,7 @@ revision, not uncommitted changes in a local checkout):
 The existing Coder `.profile` may already initialize a shell, and the Nix
 installer appends its own shell hooks. Inspect before editing `.profile`,
 `.bashrc`, or `~/.config/fish/config.fish`; do not overwrite Cursor/Coder
-bootstrap or credential sourcing. Check plain SSH *and* Cursor's integrated
+bootstrap or credential sourcing. Check plain SSH _and_ Cursor's integrated
 terminal separately. `/root` may be on a persistent PVC while `/nix` lives on
 the container overlay: a **recreated** workspace can lose the store and need
 bootstrap again. Do not symlink or bind-mount `/nix` to the PVC without an
@@ -164,8 +164,8 @@ overlay with `REX_RUNTIME_DIR=/tmp/rex-run`. It has to reach two places:
   in `/root/.profile`, before its interactive check.
 - **The Mac's SSH commands:** those run in a non-login bash with
   `BASH_ENV=/dev/null`, so `.profile` never runs for them. Coder's SSH server
-  accepts `SetEnv`, so give the Mac a stable alias of its own, outside the
-  Coder extension's rewritten blocks:
+  accepts `SetEnv`, so give the Mac a stable alias of its own, outside the Coder
+  extension's rewritten blocks:
 
 ```sshconfig
 Host jeffrey-coder
@@ -177,8 +177,8 @@ Host jeffrey-coder
   UserKnownHostsFile /dev/null
 ```
 
-There is no systemd, so `rex server install` is unavailable; start the server
-by hand, and again after every workspace restart (which clears `/tmp`). Then add
+There is no systemd, so `rex server install` is unavailable; start the server by
+hand, and again after every workspace restart (which clears `/tmp`). Then add
 the host once on the Mac:
 
 ```sh
@@ -207,8 +207,8 @@ nix profile install github:jeffrey-dot-li/nixcfg --priority 4
 ```
 
 This installs the `default` package from this flake (the fish-based shell
-wrapper + toolset) directly from GitHub — no need to clone the repo onto the
-VM for this step. Update later with:
+wrapper + toolset) directly from GitHub — no need to clone the repo onto the VM
+for this step. Update later with:
 
 ```sh
 nix profile upgrade nixcfg --refresh
@@ -218,9 +218,9 @@ nix profile upgrade nixcfg --refresh
 
 `chsh` to a Nix-store path is unreliable on GCP images (PAM/`/etc/shells`
 issues), so don't rely on it. Instead, `~/.profile` execs into fish only for
-interactive human sessions, and stays out of the way for automation
-(Cursor remote-server bootstrap, `ssh host '<cmd>'`, `scp`/`rsync`). Write
-this to `~/.profile` on the remote VM if not already present:
+interactive human sessions, and stays out of the way for automation (Cursor
+remote-server bootstrap, `ssh host '<cmd>'`, `scp`/`rsync`). Write this to
+`~/.profile` on the remote VM if not already present:
 
 ```sh
 #! /bin/bash
@@ -253,14 +253,13 @@ if [ -t 0 ] && [ -t 1 ]; then
 fi
 ```
 
-bash only auto-sources `~/.profile` for **login** shells. A plain
-`ssh host` (no command) starts a login shell, so the above works
-out of the box. But Cursor/VS Code Remote-SSH's integrated terminal panel
-spawns an **interactive, non-login** bash for the terminal, which only reads
-`~/.bashrc` — so without the below, that terminal stays in bash even though
-plain `ssh` correctly drops into fish. Append this to `~/.bashrc` too (safe
-to source unconditionally: `.profile` guards against double-sourcing and
-only execs into fish when a real tty is attached):
+bash only auto-sources `~/.profile` for **login** shells. A plain `ssh host` (no
+command) starts a login shell, so the above works out of the box. But Cursor/VS
+Code Remote-SSH's integrated terminal panel spawns an **interactive, non-login**
+bash for the terminal, which only reads `~/.bashrc` — so without the below, that
+terminal stays in bash even though plain `ssh` correctly drops into fish. Append
+this to `~/.bashrc` too (safe to source unconditionally: `.profile` guards
+against double-sourcing and only execs into fish when a real tty is attached):
 
 ```sh
 if [ -f "$HOME/.profile" ]; then
@@ -285,17 +284,17 @@ end
 ```
 
 `HOMEBREW_GIT_PATH` does **not** need to be set here — it's exported
-automatically by `packages/wrapper-manager/fish/default.nix` as a build-time
-Nix store path (`${lib.getExe pkgs.gitFull}`), which is valid regardless of
-whether this package ended up on the machine via a nix-darwin/NixOS system
-closure or a plain `nix profile install` on a generic Linux VM. No
-per-machine override or runtime `command -v git` resolution needed.
+automatically by `packages/wrapper-manager/fish/default.nix` as a build-time Nix
+store path (`${lib.getExe pkgs.gitFull}`), which is valid regardless of whether
+this package ended up on the machine via a nix-darwin/NixOS system closure or a
+plain `nix profile install` on a generic Linux VM. No per-machine override or
+runtime `command -v git` resolution needed.
 
-Do **not** add secrets (API keys, tokens) directly to this file — it's fine
-to keep VM/company-specific tool config (e.g. `brew shellenv`, project
-aliases) here, but secrets belong in a separate untracked, `chmod 600` file
-(e.g. `~/.config/fish/conf.d/secrets.fish`) sourced conditionally, or in this
-repo's `agenix` secrets if they need to be reproducible across machines.
+Do **not** add secrets (API keys, tokens) directly to this file — it's fine to
+keep VM/company-specific tool config (e.g. `brew shellenv`, project aliases)
+here, but secrets belong in a separate untracked, `chmod 600` file (e.g.
+`~/.config/fish/conf.d/secrets.fish`) sourced conditionally, or in this repo's
+`agenix` secrets if they need to be reproducible across machines.
 
 ## Step 4: Verify
 
@@ -304,10 +303,11 @@ Reconnect via the SSH host alias and confirm:
 - `echo $SHELL` reports the fish path and an interactive session drops into
   fish.
 - `nix profile list` shows `nixcfg` (and `cachix` on the ordinary VM path).
-- Non-interactive commands still work in plain bash: `ssh <host-alias> 'echo $-'` should not exec fish.
-- If accessed via Cursor/VS Code Remote-SSH, open a terminal panel there too
-  and confirm it drops into fish (not just plain `ssh` from a local terminal)
-  — this exercises the `.bashrc` path, not just `.profile`.
+- Non-interactive commands still work in plain bash:
+  `ssh <host-alias> 'echo $-'` should not exec fish.
+- If accessed via Cursor/VS Code Remote-SSH, open a terminal panel there too and
+  confirm it drops into fish (not just plain `ssh` from a local terminal) — this
+  exercises the `.bashrc` path, not just `.profile`.
 
 ## Step 4.5: Cap your processes' memory (ordinary VM with systemd)
 
@@ -324,10 +324,9 @@ cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/memory.max"   # bytes
 ```
 
 `oomd.sh` (below) sets this cap too. 6 GiB of headroom (56G on 62 GiB) was too
-little: Docker, the guest agents and kernel memory charged to no cgroup (8 GB
-of page tables at the time) pushed the whole VM into a global OOM while the
-slice was still under its cap, and the kernel's only kill was a 2 MB
-`dbus-daemon`.
+little: Docker, the guest agents and kernel memory charged to no cgroup (8 GB of
+page tables at the time) pushed the whole VM into a global OOM while the slice
+was still under its cap, and the kernel's only kill was a 2 MB `dbus-daemon`.
 
 Everything you run sits in that slice: SSH sessions (and the VS Code / Cursor
 server they start), the systemd user manager's services (Rex, tmux, pi's
@@ -335,8 +334,8 @@ background tasks). The cap protects the rest of the VM (sshd, system services),
 but not your own sessions: when most of the slice's memory is reclaimable
 (binaries, the Go and Cargo build caches, page cache), the kernel keeps
 reclaiming instead of OOM-killing, and everything in the slice can crawl for
-half an hour or more, including new SSH logins and their sudo. Set up the
-rescue login in Step 4.6 to get in during that. `set-property` writes
+half an hour or more, including new SSH logins and their sudo. Set up the rescue
+login in Step 4.6 to get in during that. `set-property` writes
 `/etc/systemd/system.control/user-<uid>.slice.d/50-MemoryMax.conf`, which
 persists across reboots. Docker containers run in `system.slice`, outside the
 cap; give memory-heavy ones `--memory` / `mem_limit`.
@@ -349,21 +348,21 @@ systemd-run --user --scope -q -p MemoryMax=1G -p MemorySwapMax=0 \
 ```
 
 This replaces name-matching memory watchdogs (`jeffrey-cohere-new` had
-`cursor-memory-watchdog` from `~/workflow`, which missed pi, `cargo`/`rustc`
-and `~/.vscode-server`); disable those so they don't race the cap.
+`cursor-memory-watchdog` from `~/workflow`, which missed pi, `cargo`/`rustc` and
+`~/.vscode-server`); disable those so they don't race the cap.
 
 ### Automatic kills under memory pressure (systemd-oomd)
 
 The cap alone turns a VM-wide hang into a hang of your own slice. To end the
 thrash, `systemd-oomd` watches each `user-<uid>.slice`'s PSI `full` memory
-pressure (the share of time all its tasks were stalled on memory; the
-incidents ran at 39-62%, a healthy slice at 0). Above 30% for 20 s, it kills
-the descendant cgroup reclaiming the most memory. Jobs here have small
-cgroups, so that is usually one job: each pi background task is a
-`tmux-spawn-*.scope`, each Rex terminal is `rex.service/terminal*`. Each SSH
-session is one `session-*.scope`, though, so a runaway command in a VS Code
-terminal takes the whole VS Code server with it (it reconnects). Install it
-and the cap with the script next to this file:
+pressure (the share of time all its tasks were stalled on memory; the incidents
+ran at 39-62%, a healthy slice at 0). Above 30% for 20 s, it kills the
+descendant cgroup reclaiming the most memory. Jobs here have small cgroups, so
+that is usually one job: each pi background task is a `tmux-spawn-*.scope`, each
+Rex terminal is `rex.service/terminal*`. Each SSH session is one
+`session-*.scope`, though, so a runaway command in a VS Code terminal takes the
+whole VS Code server with it (it reconnects). Install it and the cap with the
+script next to this file:
 
 ```bash
 sudo bash oomd.sh "$USER" 50G
@@ -374,28 +373,29 @@ ssh <host-alias> 'sudo bash -s -- "$USER" 50G' < .cursor/skills/setup-remote-vm/
 It writes `/etc/systemd/system/user-.slice.d/50-oomd.conf`. If `oomctl` then
 times out on D-Bus, the bus has not loaded the new package's policy: run
 `sudo systemctl reload dbus; sudo systemctl restart systemd-oomd`. `oomctl`
-should list `/user.slice/user-<uid>.slice` with "Memory Pressure Limit:
-30.00%". Kills are logged by `journalctl -u systemd-oomd` ("Killed <cgroup>
-due to memory pressure ...").
+should list `/user.slice/user-<uid>.slice` with "Memory Pressure Limit: 30.00%".
+Kills are logged by `journalctl -u systemd-oomd` ("Killed <cgroup> due to memory
+pressure ...").
 
 Tested on `jeffrey-cohere-new` with the rescue user's slice capped at 1 GiB, a
 thrashing unit and an idle one: oomd considered 21 cgroups and killed the
 thrashing one first. Synthetic file thrash on its fast disk stays under 1%
-pressure, so the test lowered the limit to 0.05% for 5 s (`set-property
---runtime`); at that limit the leftover pressure average also killed the idle
-unit 16 s later; at 30% for 20 s the average should fall below the limit
-within seconds of a kill.
+pressure, so the test lowered the limit to 0.05% for 5 s
+(`set-property
+--runtime`); at that limit the leftover pressure average also
+killed the idle unit 16 s later; at 30% for 20 s the average should fall below
+the limit within seconds of a kill.
 
 ## Step 4.6: Rescue login outside the cap (ordinary VM with systemd)
 
-Every login as your user lands in the capped slice: `pam_systemd` moves the
-SSH session there, then sshd runs your login shell (fish and the Nix profile)
-and then `sudo`, all of it paging under the cap. A second local user, `rescue`,
-has its own `user-<uid>.slice` with no `MemoryMax`, and its shell is plain
+Every login as your user lands in the capped slice: `pam_systemd` moves the SSH
+session there, then sshd runs your login shell (fish and the Nix profile) and
+then `sudo`, all of it paging under the cap. A second local user, `rescue`, has
+its own `user-<uid>.slice` with no `MemoryMax`, and its shell is plain
 `/bin/bash`, so its login stays fast while your slice thrashes. It has
-passwordless sudo and no password; only the key you give it can log in, on
-the usual port 22 (no firewall change). Run on the VM, with the public key of
-the key your Mac uses for this host:
+passwordless sudo and no password; only the key you give it can log in, on the
+usual port 22 (no firewall change). Run on the VM, with the public key of the
+key your Mac uses for this host:
 
 ```bash
 sudo bash rescue-user.sh "$(cat google_compute_engine.pub)"   # script is next to this file
@@ -408,8 +408,8 @@ ssh <host-alias> "sudo bash -s -- '$(cat ~/.ssh/google_compute_engine.pub)'" \
   < .cursor/skills/setup-remote-vm/rescue-user.sh
 ```
 
-Add a host alias that copies `<host-alias>`'s `ProxyCommand` and
-`IdentityFile`, with:
+Add a host alias that copies `<host-alias>`'s `ProxyCommand` and `IdentityFile`,
+with:
 
 ```text
 Host <host-alias>-rescue
@@ -420,9 +420,11 @@ ControlMaster no
 ```
 
 `HostKeyAlias` reuses the VM's existing `known_hosts` entry. `ControlMaster no`
-keeps the login off a shared master connection, which may be stuck itself.
-Check it with `ssh <host-alias>-rescue 'cat /proc/self/cgroup; sudo -n true &&
-echo ok'`: the path should be `user.slice/user-<rescue uid>.slice/…`.
+keeps the login off a shared master connection, which may be stuck itself. Check
+it with
+`ssh <host-alias>-rescue 'cat /proc/self/cgroup; sudo -n true &&
+echo ok'`: the
+path should be `user.slice/user-<rescue uid>.slice/…`.
 
 To recover a thrashing slice, find what holds the memory and kill it:
 
@@ -436,40 +438,44 @@ sudo kill <pid>     # kill -KILL if it ignores TERM
 `jeffrey-cohere-new` has it: `ssh jeffrey-cohere-new-rescue`.
 
 Without a rescue user, the slow fallback is to get one root shell out of the
-slice: `ssh -t <host-alias> sudo systemd-run --pty --slice=system.slice
-/bin/bash --noprofile --norc`. The SSH login, fish and `sudo` still run under
-the cap first, which took about 5 minutes during a bad thrash.
+slice:
+`ssh -t <host-alias> sudo systemd-run --pty --slice=system.slice
+/bin/bash --noprofile --norc`.
+The SSH login, fish and `sudo` still run under the cap first, which took about 5
+minutes during a bad thrash.
 
 ## Step 5: Pi Coding extension in remote VS Code / Cursor
 
 Pi Coding (`jeffrey-dot-li.pi-coding`) is our fork of
 [dcalsky/pi-vscode](https://github.com/dcalsky/pi-vscode), at
-<https://github.com/jeffrey-dot-li/pi-vscode>. It runs the real Nix-wrapped
-`pi` TUI in a native terminal editor, with a session list in the secondary
-(right) sidebar, per-session working/waiting status, a tone when a session
-starts waiting, and reopening of open sessions after a window reload. It is
-packaged as `.#pi-vscode` (`packages/pkgs/pi-vscode/default.nix`), which
-outputs the unpacked extension, a VSIX, and `pi-vscode-link`.
+<https://github.com/jeffrey-dot-li/pi-vscode>. It runs the real Nix-wrapped `pi`
+TUI in a native terminal editor, with a session list in the secondary (right)
+sidebar, per-session working/waiting status, a tone when a session starts
+waiting, and reopening of open sessions after a window reload. It is packaged as
+`.#pi-vscode` (`packages/pkgs/pi-vscode/default.nix`), which outputs the
+unpacked extension, a VSIX, and `pi-vscode-link`.
 
 **Why remote needs its own install.** Under Remote-SSH the window runs on the
 laptop but extensions with `extensionKind: workspace` (this one) run in the
-editor *server* on the VM, from the VM's own extensions dir
+editor _server_ on the VM, from the VM's own extensions dir
 (`~/.vscode-server/extensions` or `~/.cursor-server/extensions`). The editors
-module (`packages/wrapper-manager/editors`) only links curated extensions
-into the *local* editors, and the fork is not on any marketplace, so the VS
-Code "Install in SSH" / `remote.SSH.defaultExtensions` paths do not apply.
-The fork's publisher is renamed to `jeffrey-dot-li` on purpose: never also
-install upstream `EthanChow.pi-coding`, which registers the same `piAgent.*`
-commands and would be what the marketplace pulls in instead.
+module (`packages/wrapper-manager/editors`) only links curated extensions into
+the _local_ editors, and the fork is not on any marketplace, so the VS Code
+"Install in SSH" / `remote.SSH.defaultExtensions` paths do not apply. The fork's
+publisher is renamed to `jeffrey-dot-li` on purpose: never also install upstream
+`EthanChow.pi-coding`, which registers the same `piAgent.*` commands and would
+be what the marketplace pulls in instead.
 
 1. **Connect once** with the editor (VS Code and/or Cursor) via Remote-SSH so
    its server exists on the VM:
-   - VS Code: `~/.vscode-server/cli/servers/Stable-<commit>/server/bin/code-server`
+   - VS Code:
+     `~/.vscode-server/cli/servers/Stable-<commit>/server/bin/code-server`
    - Cursor: `~/.cursor-server/bin/linux-x64/<commit>/bin/cursor-server`
 
-2. **Link the extension from the profile, once per host** (installed in
-   Step 2, so `pi-vscode-link` is on PATH; run `nix profile upgrade nixcfg
-   --refresh` first if the profile predates `pi-vscode`):
+2. **Link the extension from the profile, once per host** (installed in Step 2,
+   so `pi-vscode-link` is on PATH; run `nix profile upgrade nixcfg
+   --refresh`
+   first if the profile predates `pi-vscode`):
 
    ```sh
    pi-vscode-link
@@ -479,28 +485,30 @@ commands and would be what the marketplace pulls in instead.
 
    For each server it finds, it symlinks `extensions/jeffrey-dot-li.pi-coding`
    to `~/.nix-profile/share/vscode/extensions/jeffrey-dot-li.pi-coding` (the
-   *profile* path, not a store path) and registers it in the server's
+   _profile_ path, not a store path) and registers it in the server's
    `extensions.json`. It also removes earlier copied (VSIX) installs, and sets
-   `piAgent.command` to `~/.nix-profile/bin/pi-vscode-pi` (step 3) if unset. After this, **`nix profile upgrade` is
-   the whole update**: the link follows the profile, so the next window
-   reload runs the new build. Nothing runs at login. Re-run it only if a
-   server's extensions dir is wiped or a new editor connects for the first
-   time. The extensions dir is shared across server builds, so editor updates
-   don't break the link. (`pi-vscode-install` is an alias.)
+   `piAgent.command` to `~/.nix-profile/bin/pi-vscode-pi` (step 3) if unset.
+   After this, **`nix profile upgrade` is the whole update**: the link follows
+   the profile, so the next window reload runs the new build. Nothing runs at
+   login. Re-run it only if a server's extensions dir is wiped or a new editor
+   connects for the first time. The extensions dir is shared across server
+   builds, so editor updates don't break the link. (`pi-vscode-install` is an
+   alias.)
 
 3. **Run pi with the terminal's environment.** The editor server, and so the
-   extension that spawns pi, is started by a non-interactive SSH bash: it has
-   no fish config, no `~/.nix-profile/bin` on `PATH`, and no direnv. A pi
-   started with that environment lacks profile tools, the repo's devenv
-   toolchain (cargo, protoc, ...) and variables from `~/.config/fish/conf.d`.
-   `pi-vscode-link` therefore sets the *machine* setting
-   `"piAgent.command": "~/.nix-profile/bin/pi-vscode-pi"`, written as an absolute
-   path. That launcher runs `fish -l -c 'direnv export fish | source; exec pi $argv'`
-   in the session's folder. It is a machine setting because the path is
-   per-host. An existing value other than the plain profile `pi` is kept. If
-   the settings file has comments (JSONC), set it by hand. To compare, check
-   `PATH` in `/proc/<pid>/environ` of a pi started by the extension against a
-   pi started in a terminal.
+   extension that spawns pi, is started by a non-interactive SSH bash: it has no
+   fish config, no `~/.nix-profile/bin` on `PATH`, and no direnv. A pi started
+   with that environment lacks profile tools, the repo's devenv toolchain
+   (cargo, protoc, ...) and variables from `~/.config/fish/conf.d`.
+   `pi-vscode-link` therefore sets the _machine_ setting
+   `"piAgent.command": "~/.nix-profile/bin/pi-vscode-pi"`, written as an
+   absolute path. That launcher runs
+   `fish -l -c 'direnv export fish | source; exec pi $argv'` in the session's
+   folder. It is a machine setting because the path is per-host. An existing
+   value other than the plain profile `pi` is kept. If the settings file has
+   comments (JSONC), set it by hand. To compare, check `PATH` in
+   `/proc/<pid>/environ` of a pi started by the extension against a pi started
+   in a terminal.
 
    Also set the fish terminal profile in **each** editor's machine settings.
    Cursor's usually has it already, but VS Code's starts empty, so plain VS Code
@@ -513,12 +521,11 @@ commands and would be what the marketplace pulls in instead.
    }
    ```
 
-4. **Verify** in the remote window: run **Developer: Reload Window**, then
-   **Pi: Open** (or the terminal icon in the editor toolbar); the Pi session
-   list appears in the secondary sidebar (toggle with ⌥⌘B). The Extensions
-   view should list Pi Coding under **SSH: <host> – Installed**, not Local.
-   Start a session, then check on the VM that it was launched by the
-   extension:
+4. **Verify** in the remote window: run **Developer: Reload Window**, then **Pi:
+   Open** (or the terminal icon in the editor toolbar); the Pi session list
+   appears in the secondary sidebar (toggle with ⌥⌘B). The Extensions view
+   should list Pi Coding under **SSH: <host> – Installed**, not Local. Start a
+   session, then check on the VM that it was launched by the extension:
 
    ```sh
    for p in $(pgrep -f 'pi-unwrapped|\.pi-wrapped'); do
@@ -528,15 +535,15 @@ commands and would be what the marketplace pulls in instead.
    Expect `... --session-id <id> --extension .../pi-vscode-status.ts` (plus
    `--tui-mode regular` unless `piAgent.tuiMode` is `inherit`).
 
-**Updating the fork.** Push to `jeffrey-dot-li/pi-vscode`, bump `rev` and
-`hash` in `packages/pkgs/pi-vscode/default.nix` (`npmDepsHash` too if
+**Updating the fork.** Push to `jeffrey-dot-li/pi-vscode`, bump `rev` and `hash`
+in `packages/pkgs/pi-vscode/default.nix` (`npmDepsHash` too if
 `package-lock.json` changed), build `nix build .#pi-vscode`, commit and push
-nixcfg, then on the VM: `nix profile upgrade nixcfg --refresh`, and reload
-the window (the link from step 2 picks up the new build).
+nixcfg, then on the VM: `nix profile upgrade nixcfg --refresh`, and reload the
+window (the link from step 2 picks up the new build).
 
-**Fallback with no profile on the VM** (`pi-vscode-link` is the normal path): build
-locally and copy the VSIX under a *unique* name, because a previously copied
-VSIX from the Nix store is read-only and `scp` cannot overwrite it:
+**Fallback with no profile on the VM** (`pi-vscode-link` is the normal path):
+build locally and copy the VSIX under a _unique_ name, because a previously
+copied VSIX from the Nix store is read-only and `scp` cannot overwrite it:
 
 ```sh
 nix build .#pi-vscode -o result-pi-vscode
@@ -544,24 +551,25 @@ scp result-pi-vscode/share/pi-vscode/pi-coding.vsix <host-alias>:/tmp/pi-coding-
 # then on the VM, per server:  <server-cli> --install-extension /tmp/pi-coding-<ts>.vsix --force
 ```
 
-The VSIX is platform-independent (node-pty ships prebuilt `pty.node` for
-Linux and macOS on x64/arm64; the package skips install scripts and fixup so
-those binaries are untouched), so a VSIX built on the Mac works on the VM.
+The VSIX is platform-independent (node-pty ships prebuilt `pty.node` for Linux
+and macOS on x64/arm64; the package skips install scripts and fixup so those
+binaries are untouched), so a VSIX built on the Mac works on the VM.
 
 **Gotchas.**
 
 - Fullscreen TUI (`piAgent.tuiMode: inherit` with pi `tuiMode: fullscreen`):
-  needs fork ≥ `1d682e5`, which replays pi's SGR mouse encoding on attach;
-  older builds leave the wheel "frozen" until pi re-sends its modes.
+  needs fork ≥ `1d682e5`, which replays pi's SGR mouse encoding on attach; older
+  builds leave the wheel "frozen" until pi re-sends its modes.
 - A CLI-installed extension may not appear in an already-open window until
   **Developer: Reload Window**, and it only activates on **Pi: Open** / its
   view, so seeing nothing before that is normal.
-- Session order in the list is by last *prompt* (fork ≥ `4fe3c6e`); older
-  builds sorted by file mtime and reshuffled ties every refresh.
+- Session order in the list is by last _prompt_ (fork ≥ `4fe3c6e`); older builds
+  sorted by file mtime and reshuffled ties every refresh.
 
 ## Out of scope (handle separately per-VM)
 
 - `gcloud auth login` / `gh auth login` for fresh credentials.
 - Regenerating `~/.kube/config` contexts (cluster-specific, don't copy raw).
-- Docker / apt packages not part of the base VM image (e.g. `build-essential`, `docker-ce`, `clang`) — reinstall via `apt` as needed.
+- Docker / apt packages not part of the base VM image (e.g. `build-essential`,
+  `docker-ce`, `clang`) — reinstall via `apt` as needed.
 - Copying project data / dotfiles not covered above — use `scp`/`rsync`.

@@ -3,8 +3,8 @@
 macOS keeps the system disk read-only, so the Lix installer puts `/nix` on its
 own APFS volume called **Nix Store**. On a FileVault Mac that volume is
 encrypted with a random password, which is not your login password. The
-installer saves it in the **System** keychain, and a launchd service reads it
-at boot to unlock and mount `/nix`.
+installer saves it in the **System** keychain, and a launchd service reads it at
+boot to unlock and mount `/nix`.
 
 The keychain entry is normally the only copy of that password, and the volume
 has no recovery key. If the entry is lost or overwritten, the volume can't be
@@ -13,7 +13,8 @@ second copy and a way back in.
 
 ## After installing Lix
 
-Do these right after `curl -sSf -L https://install.lix.systems/lix | sh -s -- install`.
+Do these right after
+`curl -sSf -L https://install.lix.systems/lix | sh -s -- install`.
 
 1. **Back up the volume password.** Print it and save it in Proton Pass as
    `Nix Store volume password (<hostname>)`:
@@ -25,10 +26,10 @@ Do these right after `curl -sSf -L https://install.lix.systems/lix | sh -s -- in
    Search by service (`-s "Nix Store"`). On these Macs, searching by label
    (`-l`) or account (`-a`) didn't find the entry.
 
-2. **Keep a shell that doesn't need `/nix`.** In the built-in Terminal.app,
-   open Settings → General → "Shells open with" → Command, and set it to
-   `/bin/zsh`. If `/nix` fails to mount, Terminal.app still opens, while kitty
-   and the Nix-managed fish do not.
+2. **Keep a shell that doesn't need `/nix`.** In the built-in Terminal.app, open
+   Settings → General → "Shells open with" → Command, and set it to `/bin/zsh`.
+   If `/nix` fails to mount, Terminal.app still opens, while kitty and the
+   Nix-managed fish do not.
 
 3. **Note the volume UUID** next to the password in Proton Pass:
 
@@ -40,8 +41,8 @@ Do these right after `curl -sSf -L https://install.lix.systems/lix | sh -s -- in
 
 Leave the `Nix Store` entry alone in Keychain Access. Changing its password
 there replaces the stored copy but leaves the volume's password unchanged, so
-neither one unlocks the disk any more. To read the password, use the
-`security` command above or "Show password" in Keychain Access, nothing else.
+neither one unlocks the disk any more. To read the password, use the `security`
+command above or "Show password" in Keychain Access, nothing else.
 
 ## If macOS asks for the "Nix Store" password at boot
 
@@ -90,16 +91,16 @@ before the Nix service has unlocked it. Your login password won't work here.
 
 ## If the keychain entry is lost and there's no backup
 
-The password is random, so it can't be guessed. First look for a copy: a
-local Time Machine snapshot from before the loss (`tmutil listlocalsnapshots /`)
-or a backup of `/Library/Keychains/System.keychain`. Snapshots are only kept
-for about a day, so check soon. If there's no copy, delete the volume and
-reinstall. `/nix` only holds the store, which gets rebuilt from this flake;
-your home directory is not on it.
+The password is random, so it can't be guessed. First look for a copy: a local
+Time Machine snapshot from before the loss (`tmutil listlocalsnapshots /`) or a
+backup of `/Library/Keychains/System.keychain`. Snapshots are only kept for
+about a day, so check soon. If there's no copy, delete the volume and reinstall.
+`/nix` only holds the store, which gets rebuilt from this flake; your home
+directory is not on it.
 
 1. If `/nix` was installed by the Lix installer and is still mounted,
-   `/nix/lix-installer uninstall` undoes what the installer set up; still
-   check the `/etc` shell files below. Otherwise, by hand:
+   `/nix/lix-installer uninstall` undoes what the installer set up; still check
+   the `/etc` shell files below. Otherwise, by hand:
 
    ```sh
    # Stop the Nix launchd services and remove them
