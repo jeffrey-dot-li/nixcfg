@@ -582,6 +582,12 @@
           #   action = "<CMD>Telescope live_grep<CR>";
           # };
 
+          # For this file only, so a wide table doesn't unwrap your prose.
+          "<leader>tw" = {
+            action = "<cmd>setlocal wrap!<cr>";
+            desc = "Toggle line wrapping";
+          };
+
           "<leader>tt" = {
             action = "<CMD>ToggleTerm<CR>";
             desc = "Toggle terminal";
