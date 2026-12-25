@@ -572,6 +572,11 @@
           # "<leader>\\" = {
           #   action = "<CMD>Telescope find_files<CR>";
           # };
+          # Close the file and keep the split; asks if there are unsaved changes.
+          "<leader>bd" = {
+            action = "<cmd>Bdelete<cr>";
+            desc = "Close this file";
+          };
           "<leader>fp" = {
             action = "<CMD>Telescope buffers<CR>";
           };
@@ -799,7 +804,47 @@
         };
       };
       tabline = {
-        nvimBufferline.enable = true;
+        nvimBufferline = {
+          enable = true;
+          setupOpts.options = {
+            numbers = "none";
+            sort_by = "insert_at_end"; # The order you opened them in.
+            indicator.style = "none"; # The background shows which one is open.
+            show_close_icon = false; # At the far right: it closes a tab page.
+          };
+          # The plugin's own colours are a darker shade of the background. These
+          # are the sidebar's, with the open file in the editor's.
+          setupOpts.highlights = lib.generators.mkLuaInline ''
+            (function()
+              local bar, open, border = "#eee8d5", "#fdf6e3", "#ddd6c1"
+              local text, faint = "#586e75", "#7b8a8c"
+              local hl = {
+                fill = { bg = bar },
+                trunc_marker = { fg = text, bg = bar },
+                offset_separator = { fg = border, bg = bar },
+              }
+              -- A file that is not shown, one shown in another split, the open one.
+              for suffix, c in pairs({ [""] = { text, bar }, _visible = { text, bar }, _selected = { "#333333", open } }) do
+                for _, part in ipairs({ "buffer", "close_button", "diagnostic", "duplicate", "numbers" }) do
+                  local name = part == "buffer" and suffix == "" and "background" or part .. suffix
+                  hl[name] = { fg = part == "duplicate" and faint or c[1], bg = c[2], bold = false, italic = false }
+                end
+                for part, fg in pairs({ error = "#dc322f", warning = "#9f7800", info = c[1], hint = c[1] }) do
+                  hl[part .. suffix] = { fg = fg, bg = c[2], bold = false, italic = false }
+                  hl[part .. "_diagnostic" .. suffix] = { fg = fg, bg = c[2], bold = false, italic = false }
+                end
+                hl["modified" .. suffix] = { fg = "#cb4b16", bg = c[2] }
+                hl["separator" .. suffix] = { fg = border, bg = c[2] }
+                hl["pick" .. suffix] = { fg = "#dc322f", bg = c[2], bold = true, italic = false }
+              end
+              hl.tab = { fg = text, bg = bar }
+              hl.tab_selected = { fg = "#333333", bg = open }
+              hl.tab_separator = { fg = border, bg = bar }
+              hl.tab_separator_selected = { fg = border, bg = open }
+              return hl
+            end)()
+          '';
+        };
       };
       binds = {
         whichKey.enable = true;

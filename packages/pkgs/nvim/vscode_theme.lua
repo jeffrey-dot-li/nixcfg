@@ -49,6 +49,12 @@ local function apply()
   hl("NeoTreeNormalNC", { fg = c.fg_sidebar, bg = c.bg_alt })
   hl("NeoTreeEndOfBuffer", { fg = c.bg_alt, bg = c.bg_alt })
   hl("CursorLine", { bg = c.bg_alt })
+  -- Solarized reverses these, and that also swaps text and background in what
+  -- bufferline and lualine draw on them.
+  for _, group in ipairs({ "TabLine", "TabLineFill", "StatusLine", "StatusLineNC" }) do
+    hl(group, { fg = "#586e75", bg = c.bg_alt })
+  end
+  hl("TabLineSel", { fg = c.fg, bg = c.bg })
   -- VS Code uses bg_alt for selections too, but hides the current-line
   -- highlight under them; Neovim draws both, so a selection on the cursor
   -- line would vanish. One step darker keeps it visible.
