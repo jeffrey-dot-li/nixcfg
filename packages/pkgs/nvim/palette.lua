@@ -75,8 +75,35 @@ local function actions()
   return out
 end
 
--- In a normal window, so it can be searched and copied from; q closes it.
-vim.keymap.set("n", "<leader>tm", "<cmd>Noice history<CR>", { desc = "Show past messages (notifications, errors, warnings, status, log)" })
+-- In a normal window, so it can be searched; q closes it. y copies the whole
+-- message under the cursor, without the level and time in front, and what y
+-- copies here goes to the system clipboard.
+vim.keymap.set("n", "<leader>tm", function()
+  local list = require("noice.config").options.commands.history
+  local opts = vim.tbl_extend("force", { history = true, sort = true }, list.filter_opts or {})
+  local messages = {}
+  for _, message in ipairs(require("noice.message.manager").get(list.filter, opts)) do
+    local height = require("noice.text.format").format(message, list.opts.format):height()
+    messages[#messages + 1] = { text = vim.trim(message:content()), height = height }
+  end
+  if #messages == 0 then return vim.notify("No messages yet") end
+  vim.cmd("Noice history")
+  if vim.bo.filetype ~= "noice" then return end
+  vim.keymap.set("n", "y", function()
+    local line, first = vim.fn.line("."), 1
+    for _, message in ipairs(messages) do
+      local last = first + message.height - 1
+      if line <= last then
+        vim.fn.setreg('"', message.text)
+        vim.fn.setreg("+", message.text)
+        vim.hl.range(0, vim.api.nvim_create_namespace("copied_message"), "IncSearch", { first - 1, 0 }, { last - 1, -1 }, { regtype = "V", timeout = 200 })
+        return
+      end
+      first = last + 1
+    end
+  end, { buffer = true, nowait = true, desc = "Copy this message" })
+  vim.keymap.set("x", "y", '"+y', { buffer = true, nowait = true, desc = "Copy the selection" })
+end, { desc = "Show past messages (notifications, errors, warnings, status, log)" })
 
 vim.keymap.set("n", "<leader><space>", function()
   local width = 0
