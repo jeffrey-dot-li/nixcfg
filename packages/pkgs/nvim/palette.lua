@@ -75,6 +75,9 @@ local function actions()
   return out
 end
 
+-- In a normal window, so it can be searched and copied from; q closes it.
+vim.keymap.set("n", "<leader>tm", "<cmd>Noice history<CR>", { desc = "Show past messages (notifications, errors, warnings, status, log)" })
+
 vim.keymap.set("n", "<leader><space>", function()
   local width = 0
   local list = actions()

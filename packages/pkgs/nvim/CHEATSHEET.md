@@ -281,20 +281,21 @@ goes to lazygit.
 
 ## Moving and editing
 
-| Keys                             | Does                                                                                                                  |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `s`                              | Flash: type the characters you see, then the label to jump there                                                      |
-| `S`                              | Flash treesitter: select a whole node (function, block, argument)                                                     |
-| `gz` + motion + char             | Surround, e.g. `gziw"` puts quotes around a word                                                                      |
-| `gzz` + char                     | Surround the line                                                                                                     |
-| `gzd` + char / `gzr` + old + new | Delete / replace a surrounding pair                                                                                   |
-| `gb`                             | Multi-cursor: select the word (or selection), then `n` / `N` add the next / previous match, `q` skips one, `Esc` ends |
-| `gcc` / `gc` + motion            | Toggle comment on a line / over a motion (`gc` in visual)                                                             |
-| `zM` / `zR` / `za`               | Fold to the top level / open all / toggle one                                                                         |
-| `Ctrl-u` / `Ctrl-d`              | Smooth scroll half a page                                                                                             |
-| `Space t a`                      | Turn animations off or on (smooth scrolling, the trail behind the cursor), for a slow connection                      |
-| `Ctrl-l`                         | Clear the search: highlights in a file, the filter in the tree, the text in a picker                                  |
-| `[ Space` / `] Space`            | Add an empty line above / below                                                                                       |
+| Keys                             | Does                                                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `s`                              | Flash: type the characters you see, then the label to jump there                                                          |
+| `S`                              | Flash treesitter: select a whole node (function, block, argument)                                                         |
+| `gz` + motion + char             | Surround, e.g. `gziw"` puts quotes around a word                                                                          |
+| `gzz` + char                     | Surround the line                                                                                                         |
+| `gzd` + char / `gzr` + old + new | Delete / replace a surrounding pair                                                                                       |
+| `gb`                             | Multi-cursor: select the word (or selection), then `n` / `N` add the next / previous match, `q` skips one, `Esc` ends     |
+| `gcc` / `gc` + motion            | Toggle comment on a line / over a motion (`gc` in visual)                                                                 |
+| `zM` / `zR` / `za`               | Fold to the top level / open all / toggle one                                                                             |
+| `Ctrl-u` / `Ctrl-d`              | Smooth scroll half a page                                                                                                 |
+| `Space t a`                      | Turn animations off or on (smooth scrolling, the trail behind the cursor), for a slow connection                          |
+| `Space t m`                      | Show past messages, newest first: errors and notifications that closed too fast. Copy with `y` as in any file, `q` closes |
+| `Ctrl-l`                         | Clear the search: highlights in a file, the filter in the tree, the text in a picker                                      |
+| `[ Space` / `] Space`            | Add an empty line above / below                                                                                           |
 
 Precognition shows where `w`, `b`, `e` and friends would jump on the current
 line.

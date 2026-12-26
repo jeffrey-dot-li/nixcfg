@@ -862,6 +862,16 @@
 
       ui = {
         noice.enable = true;
+        # Space t m: the message you just missed is at the top.
+        noice.setupOpts.commands.history = {
+          view = "split";
+          opts = {
+            enter = true;
+            format = "details";
+            size = "40%";
+          };
+          filter_opts.reverse = true;
+        };
       };
 
       # visuals = {
