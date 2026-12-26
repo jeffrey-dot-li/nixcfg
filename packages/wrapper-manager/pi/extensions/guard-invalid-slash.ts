@@ -2,7 +2,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 function slashCommandName(text: string): string | undefined {
 	if (!text.startsWith("/")) return undefined;
-	return text.slice(1).match(/^[^\s]*/)?.[0];
+	const name = text.slice(1).match(/^[^\s]*/)?.[0];
+	// A path, such as the reference that Space p p in Neovim puts here: names of
+	// commands have no slash in them.
+	return name?.includes("/") ? undefined : name;
 }
 
 export default function guardInvalidSlashCommands(pi: ExtensionAPI) {
