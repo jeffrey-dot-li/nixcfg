@@ -9,7 +9,18 @@
     gc.automatic = false;
 
     # nix but cooler
-    package = pkgs.lix;
+    # macOS 27 rejects a rule in Lix's sandbox profile (errno ENOTSUP), so every
+    # sandboxed build fails with exit code 1 and no output. Lix commit 3d326c50ff
+    # fixes it (https://git.lix.systems/lix-project/lix/issues/1308), but 2.95.4
+    # and 2.96.0 lack it. Drop the patch once the Lix in nixpkgs has the fix; it
+    # then no longer applies, and building Lix fails.
+    package =
+      if pkgs.stdenv.hostPlatform.isDarwin
+      then
+        pkgs.lix.overrideAttrs (old: {
+          patches = (old.patches or []) ++ [./patches/lix-darwin-sandbox-macos-27.patch];
+        })
+      else pkgs.lix;
 
     # Make builds run with low priority so my system stays responsive
     # daemonCPUSchedPolicy = "idle";

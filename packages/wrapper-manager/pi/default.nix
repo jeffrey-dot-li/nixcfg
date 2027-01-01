@@ -47,6 +47,8 @@
         runHook preInstall
         mkdir -p $out
         cp -R . $out/
+        # npm can report success with files missing; do not keep such a package.
+        ${pkgs.nodejs}/bin/node ${./check-node-modules.mjs} "$out" "$npmDeps"
         runHook postInstall
       '';
     };

@@ -1,0 +1,122 @@
+From 3d326c50ff673c24e4ef85353bbd53afdaff67fd Mon Sep 17 00:00:00 2001
+From: lunaphied <lunaphied@lunaphied.me>
+Date: Fri, 30 Oct 2026 21:14:49 +0000
+Subject: [PATCH] Revert "libstore: skip the nested build directory on Darwin"
+
+This reverts commit 82463616f9d798726ebb56e3a799b6f8b4176539.
+
+Reason for revert: Fixes #1308
+
+Change-Id: Iffa351ffc424cdefeea6a0540f8af6dfd9c48cbc
+---
+ lix/libstore/build/local-derivation-goal.cc | 28 ++++++++++-----------
+ lix/libstore/platform/sandbox-defaults.sb   | 14 -----------
+ tests/functional/check.sh                   |  3 +--
+ 3 files changed, 15 insertions(+), 30 deletions(-)
+
+diff --git a/lix/libstore/build/local-derivation-goal.cc b/lix/libstore/build/local-derivation-goal.cc
+index cffcff1d29..3d1b215cc6 100644
+--- a/lix/libstore/build/local-derivation-goal.cc
++++ b/lix/libstore/build/local-derivation-goal.cc
+@@ -526,7 +526,15 @@ try {
+             throw;
+         }
+ 
+-        auto nixBuildsTmp = createTempDir(fmt("nix-builds-%s", geteuid()), 0700);
++#if __APPLE__
++        /* macOS filesystem namespacing does not exist, to avoid breaking builds, we need to weaken
++         * the mode bits on the top-level directory. This avoids issues like
++         * https://github.com/NixOS/nix/pull/11031. */
++        constexpr int toplevelDirMode = 0755;
++#else
++        constexpr int toplevelDirMode = 0700;
++#endif
++        auto nixBuildsTmp = createTempDir(fmt("nix-builds-%s", geteuid()), toplevelDirMode);
+         printTaggedWarning(
+             "Failed to use the system-wide build directory '%s', falling back to a temporary "
+             "directory inside '%s'",
+@@ -543,16 +551,6 @@ try {
+         throw SysError("failed to open the build temporary directory descriptor '%1%'", tmpDirRoot);
+     }
+ 
+-#if __APPLE__
+-    // The Darwin sandbox ensures that builds cannot change the
+-    // permissions of their own build directory. Unsandboxed builds
+-    // disable this, but have no isolation by design anyway. The
+-    // minimal sandbox (applied even when `sandbox = false`, though not
+-    // when `_NIX_TEST_NO_SANDBOX` is set) prevents the creation of
+-    // `set{u,g}id` files regardless.
+-    tmpDir = tmpDirRoot;
+-    tmpDirFd = std::move(tmpDirRootFd);
+-#else
+     // place the actual build directory in a subdirectory of tmpDirRoot. if
+     // we do not do this a build can `chown 777` its build directory and so
+     // make it accessible to everyone in the system, breaking isolation. we
+@@ -561,6 +559,10 @@ try {
+     // without being able to chmod. this means either mode 0750 or 0710. we
+     // use 0710 just to be extra safe; if we ever add more directories they
+     // will not be enumerable to other processes in the builder user group.
++
++    // use a short name to not increase the path length too much on darwin.
++    // darwin has a severe sockaddr_un path length limitation, so this does
++    // make a difference over more evocative names. we use `b` for `build`.
+     tmpDir = tmpDirRoot + "/b";
+     if (mkdirat(tmpDirRootFd.get(), "b", 0700)) {
+         throw SysError("failed to create the build temporary directory '%1%'", tmpDir);
+@@ -569,6 +571,7 @@ try {
+     if (!tmpDirFd)
+         throw SysError("failed to open the build temporary directory descriptor '%1%'", tmpDir);
+ 
++    chownToBuilder(tmpDirFd);
+     if (buildUser) {
+         if (fchown(tmpDirRootFd.get(), -1, buildUser->getGID()) == -1) {
+             throw SysError("cannot change ownership of '%1%'", tmpDirRoot);
+@@ -577,9 +580,6 @@ try {
+             throw SysError("cannot change mode of '%1%'", tmpDirRoot);
+         }
+     }
+-#endif
+-
+-    chownToBuilder(tmpDirFd);
+ 
+     for (auto & [outputName, status] : initialOutputs) {
+         /* Set scratch path we'll actually use during the build.
+diff --git a/lix/libstore/platform/sandbox-defaults.sb b/lix/libstore/platform/sandbox-defaults.sb
+index 9233afa9a2..1b1ee2811b 100644
+--- a/lix/libstore/platform/sandbox-defaults.sb
++++ b/lix/libstore/platform/sandbox-defaults.sb
+@@ -26,20 +26,6 @@ R""(
+ ; Allow getpwuid.
+ (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+ 
+-; Disallow messing with the top‐level build directory.
+-(deny file-write-owner file-write-flags file-write-xattr file-write-mount
+-      file-write-unmount
+-      (literal (param "_NIX_BUILD_TOP")))
+-; Nixpkgs does `chmod -R` on `$NIX_BUILD_TOP/$sourceRoot` by default,
+-; which results in it trying to set the mode of `$NIX_BUILD_TOP` when
+-; derivations set `sourceRoot = ".";`. Thankfully, the GNU `chmod(1)`
+-; treats `ENOTSUP` as a non‐fatal, non‐reported error in this case, and
+-; continues to descend into the directory tree.
+-;
+-; See: <https://gitweb.git.savannah.gnu.org/gitweb/?p=coreutils.git;a=blob;f=src/chmod.c;hb=refs/tags/v9.7#l312>
+-(deny file-write-mode (with errno ENOTSUP)
+-      (literal (param "_NIX_BUILD_TOP")))
+-
+ ; Access to /tmp and the build directory.
+ ; The network-outbound/network-inbound ones are for unix domain sockets, which
+ ; we allow access to in TMPDIR (but if we allow them more broadly, you could in
+diff --git a/tests/functional/check.sh b/tests/functional/check.sh
+index 2d09695408..bbe732baec 100644
+--- a/tests/functional/check.sh
++++ b/tests/functional/check.sh
+@@ -42,8 +42,7 @@ test_custom_build_dir() {
+   [ "$status" = "100" ]
+   [[ 1 == "$(count "$customBuildDir/"*)" ]]
+   local buildDir="$customBuildDir/"*
+-  grep $checkBuildId $buildDir/checkBuildId \
+-    || grep $checkBuildId $buildDir/b/checkBuildId
++  grep $checkBuildId $buildDir/b/checkBuildId
+ }
+ test_custom_build_dir
+ 
